@@ -42,6 +42,22 @@ class GoogleSpeechTest extends TestCase
             && $request['audioConfig']['speakingRate'] === 1.0);
     }
 
+    public function test_english_words_use_the_english_voice(): void
+    {
+        Http::fake(['texttospeech.googleapis.com/*' => Http::response(['audioContent' => base64_encode('EN')])]);
+
+        $this->get('/tts?l=en&t='.urlencode('The letter B.'))->assertOk();
+        // Hebrew text is refused on the English path, and English on the Hebrew path.
+        $this->get('/tts?l=en&t='.urlencode('שלום'))->assertStatus(422);
+        $this->get('/tts?t='.urlencode('cat'))->assertStatus(422);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request['voice']['languageCode'] === 'en-US'
+            && $request['voice']['name'] === 'en-US-Chirp3-HD-Aoede'
+            && $request['input']['text'] === 'The letter B.'
+            && $request['audioConfig']['speakingRate'] === 0.9);
+    }
+
     public function test_google_error_returns_503(): void
     {
         Http::fake(['*' => Http::response(['error' => ['message' => 'API key not valid']], 400)]);
@@ -52,7 +68,7 @@ class GoogleSpeechTest extends TestCase
 
     public function test_pages_share_the_google_voice(): void
     {
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('serverVoice', 'he-IL-Chirp3-HD-Aoede'));
+        $this->get('/kids')->assertInertia(fn (Assert $page) => $page->where('serverVoice', 'he-IL-Chirp3-HD-Aoede'));
     }
 
     public function test_missing_key_disables_server_speech(): void
@@ -60,7 +76,7 @@ class GoogleSpeechTest extends TestCase
         config(['dandan.tts.google.key' => null]);
 
         $this->get('/tts?t='.urlencode('שלום'))->assertNotFound();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('serverVoice', null));
+        $this->get('/kids')->assertInertia(fn (Assert $page) => $page->where('serverVoice', null));
     }
 
     public function test_voice_lab_can_pick_mode_and_voice(): void

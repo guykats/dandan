@@ -89,11 +89,11 @@ class AzureSpeechTest extends TestCase
         config(['dandan.tts.driver' => 'browser']);
 
         $this->get('/tts?t='.urlencode('שלום'))->assertNotFound();
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('serverVoice', null));
+        $this->get('/kids')->assertInertia(fn (Assert $page) => $page->where('serverVoice', null));
     }
 
     public function test_pages_share_the_server_voice_when_enabled(): void
     {
-        $this->get('/')->assertInertia(fn (Assert $page) => $page->where('serverVoice', 'he-IL-HilaNeural'));
+        $this->get('/kids')->assertInertia(fn (Assert $page) => $page->where('serverVoice', 'he-IL-HilaNeural'));
     }
 }

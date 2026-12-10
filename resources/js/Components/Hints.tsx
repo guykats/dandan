@@ -44,6 +44,33 @@ function StepHint({ step }: { step: number }) {
     );
 }
 
+/** rows × cols dots: multiplication as equal groups. */
+function Groups({ rows, cols }: { rows: number; cols: number }) {
+    const dot = rows * cols > 50 ? 'h-3 w-3 sm:h-4 sm:w-4' : 'h-4 w-4 sm:h-6 sm:w-6';
+    return (
+        <div className="flex flex-col gap-1 rounded-3xl bg-white/70 px-4 py-3 shadow-inner sm:gap-1.5 sm:px-6" dir="ltr">
+            {Array.from({ length: rows }, (_, r) => (
+                <div key={r} className="flex items-center gap-1 sm:gap-1.5">
+                    <span className="w-6 text-right text-xs font-bold text-sky-400 sm:text-sm">{r + 1}</span>
+                    {Array.from({ length: cols }, (_, c) => (
+                        <span key={c} className={`animate-pop block rounded-full ${r % 2 ? 'bg-amber-400' : 'bg-rose-500'} ${dot}`} style={{ animationDelay: `${(r * cols + c) * 12}ms` }} />
+                    ))}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function TextHint({ text }: { text: string }) {
+    // A hint that is only a picture (the meaning of an English word) is shown big.
+    const pictureOnly = !/[a-zA-Z0-9\u0590-\u05FF]/.test(text);
+    return (
+        <div dir="auto" className={`animate-pop max-w-2xl rounded-3xl bg-white/85 px-5 py-2 text-center font-bold text-sky-800 shadow-inner sm:px-8 sm:py-3 ${pictureOnly ? 'text-6xl sm:text-7xl' : 'text-lg sm:text-2xl'}`}>
+            💡 {text}
+        </div>
+    );
+}
+
 export function hintSpeech(hint: Hint): string | null {
     if (hint.kind === 'step') {
         return `שים לב: כל פעם ${hint.step > 0 ? 'מוסיפים' : 'מורידים'} ${Math.abs(hint.step)}`;
@@ -61,6 +88,10 @@ export default function HintView({ hint }: { hint: Hint }) {
             return <CompareObjects left={hint.left} right={hint.right} />;
         case 'step':
             return <StepHint step={hint.step} />;
+        case 'groups':
+            return <Groups rows={hint.rows} cols={hint.cols} />;
+        case 'text':
+            return hint.text ? <TextHint text={hint.text} /> : null;
         default:
             return null;
     }

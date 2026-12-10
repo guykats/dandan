@@ -1,8 +1,12 @@
 <?php
 
+use App\Http\Middleware\EnsureKidSelected;
+use App\Http\Middleware\EnsureParentUnlocked;
+use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -13,12 +17,13 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [
-            \App\Http\Middleware\HandleInertiaRequests::class,
-            \Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets::class,
+            HandleInertiaRequests::class,
+            AddLinkHeadersForPreloadedAssets::class,
         ]);
 
         $middleware->alias([
-            'parent.unlocked' => \App\Http\Middleware\EnsureParentUnlocked::class,
+            'parent.unlocked' => EnsureParentUnlocked::class,
+            'kid' => EnsureKidSelected::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [

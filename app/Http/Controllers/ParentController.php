@@ -2,17 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Game\CurrentKid;
 use App\Game\Curriculum;
 use App\Game\GameService;
 use App\Models\Attempt;
 use App\Models\KidProfile;
 use App\Models\Round;
-use App\Models\StationProgress;
 use App\Speech\Speech;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -27,11 +28,41 @@ class ParentController extends Controller
         return $until && now()->timestamp < $until;
     }
 
-    public function show(): Response
+    public function show(Request $request, GameService $game): Response
     {
-        $profile = KidProfile::current();
-        $finished = Round::query()->finished();
-        $attempts = Attempt::query()->whereHas('round', fn ($q) => $q->finished());
+        $kids = KidProfile::query()->orderBy('id')->get();
+        $kid = $kids->firstWhere('id', (int) $request->query('kid')) ?? $kids->first();
+        $subject = array_key_exists((string) $request->query('subject'), Curriculum::SUBJECTS) ? (string) $request->query('subject') : 'math';
+
+        return Inertia::render('Parent', [
+            'kids' => $kids->map(fn (KidProfile $k) => [
+                'id' => $k->id,
+                'name' => $k->name,
+                'grade' => $k->grade,
+                'avatar' => $k->avatar,
+                'stars' => $k->stars,
+            ]),
+            'avatars' => KidProfile::AVATARS,
+            'subjects' => Curriculum::SUBJECTS,
+            'selected' => $kid ? $this->kidReport($kid, $subject, $game) : null,
+            'unlockMinutes' => (int) config('dandan.parent_unlock_minutes'),
+            'voiceLab' => ($tts = Speech::fromConfig()) ? [
+                'voices' => $tts->availableVoices(),
+                'defaultVoice' => $tts->voice(),
+                'defaultMode' => config('dandan.tts.numbers'),
+                'rates' => config('dandan.tts.rates'),
+                'defaultRate' => (float) config('dandan.tts.rate'),
+                'defaultVocalize' => (bool) config('dandan.tts.vocalize'),
+            ] : null,
+        ]);
+    }
+
+    /** @return array<string, mixed> progress and statistics of one kid in one subject */
+    private function kidReport(KidProfile $kid, string $subject, GameService $game): array
+    {
+        $track = $game->trackFor($kid, $subject);
+        $finished = Round::query()->finished()->where('kid_profile_id', $kid->id)->where('track', $track->key());
+        $attempts = Attempt::query()->whereHas('round', fn ($q) => $q->finished()->where('kid_profile_id', $kid->id)->where('track', $track->key()));
 
         $bySkill = (clone $attempts)
             ->select('skill', DB::raw('COUNT(*) as total'), DB::raw('SUM(CASE WHEN correct_first_try THEN 1 ELSE 0 END) as correct'))
@@ -56,7 +87,7 @@ class ParentController extends Controller
                 'mistakes' => (int) $row->mistakes,
             ]);
 
-        $journey = app(GameService::class)->journey();
+        $journey = $game->journey($kid, $track);
         $passed = collect($journey['stations'])->where('bestStars', '>=', 1);
 
         $recentRounds = (clone $finished)
@@ -69,42 +100,39 @@ class ParentController extends Controller
             ->map(fn (Round $r) => [
                 'id' => $r->id,
                 'station' => $r->station,
-                'stationTitle' => Curriculum::find($r->station)['title'] ?? '',
+                'stationTitle' => $track->find($r->station)['title'] ?? '',
                 'size' => $r->size,
                 'correct' => $r->correct_first_try,
                 'finishedAt' => $r->finished_at->toIso8601String(),
             ]);
 
-        return Inertia::render('Parent', [
-            'profile' => [
-                'stars' => $profile->stars,
-                'stickers' => $profile->stickersUnlocked(),
+        return [
+            'kid' => [
+                'id' => $kid->id,
+                'name' => $kid->name,
+                'grade' => $kid->grade,
+                'gradeLabel' => Curriculum::GRADES[Curriculum::normalizeGrade($kid->grade)],
+                'stars' => $kid->stars,
+                'stickers' => $kid->stickersUnlocked(),
             ],
+            'subject' => $subject,
             'journey' => [
                 'current' => $journey['current'],
-                'currentTitle' => Curriculum::find($journey['current'])['title'],
+                'currentTitle' => $track->find($journey['current'])['title'],
                 'passed' => $passed->count(),
                 'stationStars' => $passed->sum('bestStars'),
-                'total' => Curriculum::count(),
+                'total' => $track->count(),
                 'stations' => collect($journey['stations'])->map(fn ($s) => ['id' => $s['id'], 'title' => $s['title'], 'world' => $s['world']])->all(),
             ],
-            'worlds' => Curriculum::WORLDS,
+            'worlds' => $track->worlds,
+            'skills' => Curriculum::SKILLS[$subject],
             'stats' => [
                 'rounds' => (clone $finished)->count(),
                 'bySkill' => $bySkill,
                 'toughest' => $toughest,
                 'recentRounds' => $recentRounds,
             ],
-            'unlockMinutes' => (int) config('dandan.parent_unlock_minutes'),
-            'voiceLab' => ($tts = Speech::fromConfig()) ? [
-                'voices' => $tts->availableVoices(),
-                'defaultVoice' => $tts->voice(),
-                'defaultMode' => config('dandan.tts.numbers'),
-                'rates' => config('dandan.tts.rates'),
-                'defaultRate' => (float) config('dandan.tts.rate'),
-                'defaultVocalize' => (bool) config('dandan.tts.vocalize'),
-            ] : null,
-        ]);
+        ];
     }
 
     public function unlock(Request $request): RedirectResponse
@@ -146,26 +174,72 @@ class ParentController extends Controller
         return redirect()->route('home');
     }
 
-    public function unlockTo(Request $request, GameService $game): RedirectResponse
+    public function storeKid(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'station' => ['required', 'integer', 'min:1', 'max:'.Curriculum::count()],
-        ]);
+        $kid = KidProfile::create($this->validateKid($request));
 
-        $game->unlockUpTo((int) $validated['station']);
+        return redirect()->route('parent', ['kid' => $kid->id]);
+    }
+
+    public function updateKid(Request $request, KidProfile $kid): RedirectResponse
+    {
+        $kid->update($this->validateKid($request));
 
         return back();
     }
 
-    public function reset(): RedirectResponse
+    public function destroyKid(Request $request, KidProfile $kid): RedirectResponse
     {
-        DB::transaction(function () {
-            Attempt::query()->delete();
-            Round::query()->delete();
-            StationProgress::query()->delete();
-            KidProfile::query()->delete();
+        if ($request->session()->get(CurrentKid::SESSION_KEY) === $kid->id) {
+            CurrentKid::forget();
+        }
+        // Rounds, attempts and progress go with the kid (cascading foreign keys).
+        DB::transaction(function () use ($kid) {
+            Attempt::query()->whereIn('round_id', $kid->rounds()->select('id'))->delete();
+            $kid->rounds()->delete();
+            $kid->progress()->delete();
+            $kid->delete();
+        });
+
+        return redirect()->route('parent');
+    }
+
+    public function unlockTo(Request $request, KidProfile $kid, GameService $game): RedirectResponse
+    {
+        $validated = $request->validate([
+            'subject' => ['required', Rule::in(array_keys(Curriculum::SUBJECTS))],
+            'station' => ['required', 'integer', 'min:1'],
+        ]);
+        $track = $game->trackFor($kid, $validated['subject']);
+        abort_if($validated['station'] > $track->count(), 422);
+
+        $game->unlockUpTo($kid, $track, (int) $validated['station']);
+
+        return back();
+    }
+
+    /** Clears one kid's stars, stickers and history in every subject. */
+    public function reset(KidProfile $kid): RedirectResponse
+    {
+        DB::transaction(function () use ($kid) {
+            Attempt::query()->whereIn('round_id', $kid->rounds()->select('id'))->delete();
+            $kid->rounds()->delete();
+            $kid->progress()->delete();
+            $kid->update(['stars' => 0]);
         });
 
         return back();
+    }
+
+    /** @return array{name: string, grade: int, avatar: string} */
+    private function validateKid(Request $request): array
+    {
+        return $request->validate([
+            'name' => ['required', 'string', 'max:40'],
+            'grade' => ['required', 'integer', Rule::in(array_keys(Curriculum::GRADES))],
+            'avatar' => ['required', 'string', Rule::in(KidProfile::AVATARS)],
+        ], [
+            'name.required' => 'צריך לכתוב שם',
+        ]);
     }
 }

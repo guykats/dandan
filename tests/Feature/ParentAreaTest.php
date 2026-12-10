@@ -53,30 +53,70 @@ class ParentAreaTest extends TestCase
     {
         $this->post('/parent/unlock', ['pin' => '4321'])->assertRedirect('/parent');
 
+        KidProfile::create(['name' => 'דנדן', 'grade' => 1]);
+
         $this->get('/parent')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('Parent')
-            ->where('stats.rounds', 0)
+            ->has('kids', 1)
+            ->where('selected.kid.name', 'דנדן')
+            ->where('selected.stats.rounds', 0)
         );
     }
 
     public function test_actions_are_forbidden_while_locked(): void
     {
-        $this->post('/parent/reset')->assertForbidden();
-        $this->post('/parent/unlock-to', ['station' => 20])->assertForbidden();
+        $kid = KidProfile::create(['name' => 'דנדן', 'grade' => 1]);
+
+        $this->post("/parent/kids/{$kid->id}/reset")->assertForbidden();
+        $this->post("/parent/kids/{$kid->id}/unlock-to", ['subject' => 'math', 'station' => 20])->assertForbidden();
+        $this->post('/parent/kids', ['name' => 'x', 'grade' => 1, 'avatar' => '🦁'])->assertForbidden();
+        $this->delete("/parent/kids/{$kid->id}")->assertForbidden();
     }
 
     public function test_parent_can_unlock_stations_and_reset(): void
     {
+        $kid = KidProfile::create(['name' => 'דנדן', 'grade' => 1, 'stars' => 30]);
         $this->post('/parent/unlock', ['pin' => '4321']);
+        $this->withSession(['kid_id' => $kid->id]);
 
-        $this->post('/parent/unlock-to', ['station' => 17])->assertRedirect();
-        $this->get('/play/17')->assertOk();
-        $this->get('/play/18')->assertRedirect('/journey');
+        $this->post("/parent/kids/{$kid->id}/unlock-to", ['subject' => 'math', 'station' => 17])->assertRedirect();
+        $this->get('/play/math/17')->assertOk();
+        $this->get('/play/math/18')->assertRedirect('/journey/math');
+        $this->get('/play/english/2')->assertRedirect('/journey/english');
         $this->assertSame(16, StationProgress::count());
 
-        $this->post('/parent/reset')->assertRedirect();
+        $this->post("/parent/kids/{$kid->id}/reset")->assertRedirect();
         $this->assertSame(0, Round::count());
         $this->assertSame(0, StationProgress::count());
-        $this->assertSame(0, KidProfile::current()->stars);
+        $this->assertSame(0, $kid->fresh()->stars);
+    }
+
+    public function test_parent_manages_kids(): void
+    {
+        $this->post('/parent/unlock', ['pin' => '4321']);
+
+        $this->post('/parent/kids', ['name' => 'נועם', 'grade' => 3, 'avatar' => '🦁'])->assertRedirect();
+        $kid = KidProfile::query()->where('name', 'נועם')->firstOrFail();
+        $this->assertSame(3, $kid->grade);
+
+        $this->post('/parent/kids', ['name' => '', 'grade' => 3, 'avatar' => '🦁'])->assertSessionHasErrors('name');
+        $this->post('/parent/kids', ['name' => 'x', 'grade' => 7, 'avatar' => '🦁'])->assertSessionHasErrors('grade');
+
+        $this->put("/parent/kids/{$kid->id}", ['name' => 'נועם', 'grade' => 4, 'avatar' => '🐼'])->assertRedirect();
+        $this->assertSame(4, $kid->fresh()->grade);
+
+        $this->get("/parent?kid={$kid->id}&subject=english")->assertInertia(fn (Assert $page) => $page
+            ->where('selected.kid.id', $kid->id)
+            ->where('selected.subject', 'english')
+            ->where('selected.journey.total', 40)
+            ->has('selected.skills.grammar')
+        );
+
+        $this->withSession(['kid_id' => $kid->id]);
+        $this->get('/play/math/1')->assertOk();
+        $this->delete("/parent/kids/{$kid->id}")->assertRedirect('/parent');
+        $this->assertNull($kid->fresh());
+        $this->assertSame(0, Round::count());
+        $this->get('/')->assertRedirect('/kids');
     }
 }

@@ -7,7 +7,7 @@ import type { SharedProps } from '../types';
 
 export default function Stickers({ unlocked }: { unlocked: number }) {
     const { kid, starsPerSticker } = usePage<SharedProps>().props;
-    const remaining = starsPerSticker - (kid.stars % starsPerSticker);
+    const remaining = starsPerSticker - ((kid?.stars ?? 0) % starsPerSticker);
 
     return (
         <div className="flex min-h-dvh flex-col">

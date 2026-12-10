@@ -11,6 +11,7 @@ class GoogleSpeech implements SpeechSynthesizer
     public function __construct(
         private string $key,
         private string $voice,
+        private string $englishVoice = 'en-US-Chirp3-HD-Aoede',
     ) {}
 
     public static function fromConfig(): ?self
@@ -21,12 +22,17 @@ class GoogleSpeech implements SpeechSynthesizer
             return null;
         }
 
-        return new self($config['key'], $config['voice']);
+        return new self($config['key'], $config['voice'], $config['voice_en'] ?? 'en-US-Chirp3-HD-Aoede');
     }
 
     public function voice(): string
     {
         return $this->voice;
+    }
+
+    public function englishVoice(): string
+    {
+        return $this->englishVoice;
     }
 
     public function availableVoices(): array

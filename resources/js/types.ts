@@ -1,12 +1,24 @@
-export type Operation = '+' | '-';
+export type Operation = '+' | '-' | '×' | ':';
+
+export type SubjectId = 'math' | 'english';
+
+export interface Subject {
+    id: SubjectId;
+    name: string;
+}
 
 export interface Kid {
+    id: number;
+    name: string;
+    grade: number;
+    avatar: string;
     stars: number;
     stickers: number;
 }
 
 export interface SharedProps {
-    kid: Kid;
+    kid: Kid | null;
+    grades: Record<string, string>;
     starsPerSticker: number;
     serverVoice: string | null;
     errors: Record<string, string>;
@@ -42,14 +54,20 @@ export type Hint =
     | { kind: 'apples'; a: number; b: number; op: Operation }
     | { kind: 'tenframe'; filled: number; total: number }
     | { kind: 'compareObjects'; left: number; right: number }
-    | { kind: 'step'; step: number };
+    | { kind: 'step'; step: number }
+    | { kind: 'groups'; rows: number; cols: number }
+    | { kind: 'text'; text: string };
 
 interface QuestionBase {
     skill: string;
     label: string;
     speech: string;
+    /** English words read after the Hebrew sentence. */
+    speechEn?: string | null;
     answer: number;
     choices: number[];
+    /** Button texts by choice value (English questions). */
+    labels?: string[];
     hint: Hint;
 }
 
@@ -78,7 +96,23 @@ export interface SequenceQuestion extends QuestionBase {
     data: { items: (number | null)[] };
 }
 
-export type Question = EquationQuestion | CountQuestion | CompareQuestion | SequenceQuestion;
+export interface PromptQuestion extends QuestionBase {
+    type: 'prompt';
+    data: {
+        /** Hebrew instruction line. */
+        text?: string;
+        /** Big text; may hold fractions as {3/4} and a blank as ? or ___. */
+        big?: string;
+        bigDir?: 'ltr' | 'rtl';
+        emoji?: string;
+        /** Show an ear: the question is in what you hear. */
+        listen?: boolean;
+        /** Long Hebrew text (word problems). */
+        long?: boolean;
+    };
+}
+
+export type Question = EquationQuestion | CountQuestion | CompareQuestion | SequenceQuestion | PromptQuestion;
 
 export interface RoundSummary {
     correct: number;

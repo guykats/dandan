@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Confetti from '../Components/Confetti';
 import Eagle, { type EagleMood } from '../Components/Eagle';
 import HintView, { hintSpeech } from '../Components/Hints';
-import QuestionView, { choiceLabel } from '../Components/QuestionView';
+import QuestionView, { choiceLabel, isPicture } from '../Components/QuestionView';
 import SoundToggle from '../Components/SoundToggle';
 import Star from '../Components/Star';
 import { StickerArt, STICKERS } from '../Components/StickerArt';
@@ -11,10 +11,11 @@ import { postJson } from '../lib/http';
 import { playCorrect, playFanfare, playWrong } from '../lib/sfx';
 import { useCompact, useMedia } from '../lib/useMedia';
 import { PHRASES, phrases, prefetchSpeech, speak, stopSpeaking } from '../lib/speech';
-import type { Question, RoundSummary, StationInfo, World } from '../types';
+import type { Question, RoundSummary, StationInfo, Subject, World } from '../types';
 
 interface Props {
     roundId: number;
+    subject: Subject;
     station: StationInfo;
     worlds: World[];
     questions: Question[];
@@ -27,7 +28,7 @@ interface Result {
 
 const NEXT_DELAY_MS = 1400;
 
-export default function Play({ roundId, station, worlds, questions }: Props) {
+export default function Play({ roundId, subject, station, worlds, questions }: Props) {
     const [index, setIndex] = useState(0);
     const [results, setResults] = useState<Result[]>([]);
     const [wrongPicks, setWrongPicks] = useState<number[]>([]);
@@ -47,19 +48,28 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
 
     // The repeat button interrupts whatever is playing.
     const readQuestion = useCallback(() => {
-        if (question) void speak(question.speech);
+        if (!question) return;
+        void speak(question.speech);
+        if (question.speechEn) void speak(question.speechEn, { queue: true, lang: 'en' });
     }, [question]);
 
     useEffect(() => {
         // Wait for the previous sentence (praise, station name) to finish instead of cutting it off.
-        if (!summary && question) void speak(question.speech, { queue: true });
+        if (summary || !question) return;
+        void speak(question.speech, { queue: true });
+        if (question.speechEn) void speak(question.speechEn, { queue: true, lang: 'en' });
     }, [question, summary]);
 
     useEffect(() => () => stopSpeaking(), []);
 
     // Fetch this round's sentences ahead of time so each one plays without a delay.
     useEffect(() => {
-        prefetchSpeech([...questions.map((q) => q.speech), ...PHRASES.correct, ...PHRASES.tryAgain]);
+        prefetchSpeech([
+            ...questions.map((q) => q.speech),
+            ...questions.flatMap((q) => (q.speechEn ? [{ text: q.speechEn, lang: 'en' as const }] : [])),
+            ...PHRASES.correct,
+            ...PHRASES.tryAgain,
+        ]);
     }, [questions]);
 
     const finishRound = async (all: Result[]) => {
@@ -68,7 +78,7 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
             setSummary(data);
             setMood('cheer');
             if (data.passed) playFanfare();
-            void speak(summarySpeech(data, worlds), { queue: true });
+            void speak(summarySpeech(data, worlds, subject), { queue: true });
         } catch {
             setSaveFailed(true);
         }
@@ -85,6 +95,8 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
             setMood('encourage');
             playWrong();
             speak([phrases.tryAgain(), hintSpeech(question.hint)].filter(Boolean).join('. '));
+            // Listening questions: hear the English word again.
+            if (question.speechEn && question.type === 'prompt' && question.data.listen) void speak(question.speechEn, { queue: true, lang: 'en' });
             window.setTimeout(() => setShaking(null), 450);
             return;
         }
@@ -112,10 +124,10 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
     };
 
     if (summary) {
-        return <Summary summary={summary} station={station} worlds={worlds} />;
+        return <Summary summary={summary} subject={subject} station={station} worlds={worlds} />;
     }
 
-    const isCompare = question.type === 'compare';
+    const layout = buttonLayout(question);
 
     return (
         <div className="flex min-h-dvh flex-col">
@@ -123,7 +135,7 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
 
             <header className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3 sm:gap-4 sm:px-6 sm:pt-5 lg:flex-nowrap short:pt-2">
                 <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                    <Link href="/journey" className="toy-btn flex h-11 w-11 shrink-0 items-center justify-center bg-white text-sky-700 sm:h-14 sm:w-14" aria-label="חזרה למפה" title="למפה">
+                    <Link href={`/journey/${subject.id}`} className="toy-btn flex h-11 w-11 shrink-0 items-center justify-center bg-white text-sky-700 sm:h-14 sm:w-14" aria-label="חזרה למפה" title="למפה">
                         <svg viewBox="0 0 24 24" className="h-6 w-6 sm:h-8 sm:w-8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" aria-hidden>
                             <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" />
                             <path d="M9 4v14M15 6v14" />
@@ -175,7 +187,7 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
                     </div>
                 </div>
 
-                <div className={`grid w-full gap-3 sm:gap-5 ${isCompare ? 'max-w-2xl grid-cols-3' : 'max-w-3xl grid-cols-2 sm:grid-cols-4'}`} dir="ltr">
+                <div className={`grid w-full gap-3 sm:gap-5 ${layout.grid}`} dir="ltr">
                     {question.choices.map((choice) => {
                         const wrong = wrongPicks.includes(choice);
                         const right = solved && choice === question.answer;
@@ -183,9 +195,10 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
                             <button
                                 key={`${index}-${choice}`}
                                 type="button"
+                                dir="auto"
                                 disabled={wrong || solved}
                                 onClick={() => choose(choice)}
-                                className={`toy-btn h-20 text-5xl font-extrabold transition-colors sm:h-32 sm:text-7xl short:h-16 short:text-4xl ${
+                                className={`toy-btn px-2 font-extrabold break-words transition-colors ${layout.button} ${
                                     right ? 'bg-emerald-400 text-white' : wrong ? 'bg-slate-200 text-slate-400 opacity-60' : 'bg-white text-sky-900 hover:bg-amber-50'
                                 } ${shaking === choice ? 'animate-shake' : ''}`}
                             >
@@ -208,8 +221,35 @@ export default function Play({ roundId, station, worlds, questions }: Props) {
     );
 }
 
-function summarySpeech(data: RoundSummary, worlds: World[]): string {
-    if (data.journey_completed) return 'וואו! סיימת את כל המסע של דנדן! אתה אלוף החשבון!';
+/** Answer buttons: size and columns by what is written on them (numbers, pictures, words, sentences). */
+function buttonLayout(question: Question): { grid: string; button: string } {
+    if (question.type === 'compare') {
+        return { grid: 'max-w-2xl grid-cols-3', button: 'h-20 text-5xl sm:h-32 sm:text-7xl short:h-16 short:text-4xl' };
+    }
+
+    const labels = question.choices.map((c) => choiceLabel(question, c));
+    const longest = Math.max(...labels.map((l) => [...l].length));
+    const count = labels.length;
+    const columns = count === 2 ? 'grid-cols-2' : count === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4';
+
+    if (labels.every(isPicture)) {
+        return { grid: `max-w-3xl ${columns}`, button: 'h-24 text-6xl sm:h-36 sm:text-8xl short:h-20 short:text-5xl' };
+    }
+    if (longest > 12) {
+        // Whole sentences (meanings of English sentences): one or two per row.
+        return { grid: 'max-w-4xl grid-cols-1 sm:grid-cols-2', button: 'min-h-16 py-3 text-xl sm:min-h-20 sm:text-3xl' };
+    }
+    if (longest > 6) {
+        return { grid: `max-w-4xl ${count === 4 ? 'grid-cols-2 lg:grid-cols-4' : columns}`, button: 'h-20 text-2xl sm:h-28 sm:text-4xl short:h-16 short:text-2xl' };
+    }
+    if (longest > 3) {
+        return { grid: `max-w-3xl ${columns}`, button: 'h-20 text-3xl sm:h-32 sm:text-5xl short:h-16 short:text-3xl' };
+    }
+    return { grid: `max-w-3xl ${columns}`, button: 'h-20 text-5xl sm:h-32 sm:text-7xl short:h-16 short:text-4xl' };
+}
+
+function summarySpeech(data: RoundSummary, worlds: World[], subject: Subject): string {
+    if (data.journey_completed) return `וואו! סיימת את כל המסע ב${subject.name}! אתה אלוף!`;
     if (!data.passed) {
         const answers = data.correct === 1 ? 'תשובה נכונה אחת' : `${data.correct} תשובות נכונות`;
         return `אספת ${answers}. כמעט! עוד ניסיון ונפתח את התחנה הבאה.`;
@@ -227,7 +267,7 @@ function summarySpeech(data: RoundSummary, worlds: World[]): string {
     return lines.join(' ');
 }
 
-function Summary({ summary, station, worlds }: { summary: RoundSummary; station: StationInfo; worlds: World[] }) {
+function Summary({ summary, subject, station, worlds }: { summary: RoundSummary; subject: Subject; station: StationInfo; worlds: World[] }) {
     const compact = useCompact();
     const newSticker = summary.stickers_after > summary.stickers_before && summary.stickers_after <= STICKERS.length;
     const stickerIndex = summary.stickers_after - 1;
@@ -291,18 +331,18 @@ function Summary({ summary, station, worlds }: { summary: RoundSummary; station:
 
             <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-center sm:gap-5">
                 {summary.next_station && (
-                    <button type="button" onClick={() => router.visit(`/play/${summary.next_station}`)} className="toy-btn bg-amber-400 px-6 py-4 text-3xl font-extrabold text-sky-950 sm:px-12 sm:py-5 sm:text-4xl">
+                    <button type="button" onClick={() => router.visit(`/play/${subject.id}/${summary.next_station}`)} className="toy-btn bg-amber-400 px-6 py-4 text-3xl font-extrabold text-sky-950 sm:px-12 sm:py-5 sm:text-4xl">
                         לתחנה הבאה ▶
                     </button>
                 )}
                 <button
                     type="button"
-                    onClick={() => router.visit(`/play/${station.id}`)}
+                    onClick={() => router.visit(`/play/${subject.id}/${station.id}`)}
                     className={`toy-btn px-6 py-3 text-2xl font-bold sm:px-8 sm:py-5 sm:text-3xl ${summary.passed ? 'bg-white text-sky-800' : 'bg-amber-400 text-sky-950'}`}
                 >
                     🔁 {summary.passed ? 'לשפר את התוצאה' : 'לנסות שוב'}
                 </button>
-                <Link href="/journey" className="toy-btn bg-white px-6 py-3 text-center text-2xl font-bold text-sky-800 sm:px-8 sm:py-5 sm:text-3xl">🗺️ למפה</Link>
+                <Link href={`/journey/${subject.id}`} className="toy-btn bg-white px-6 py-3 text-center text-2xl font-bold text-sky-800 sm:px-8 sm:py-5 sm:text-3xl">🗺️ למפה</Link>
             </div>
         </div>
     );

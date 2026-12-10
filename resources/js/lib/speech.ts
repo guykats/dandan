@@ -4,6 +4,10 @@ const MUTE_KEY = 'dandan.muted';
 
 let muted = readFlag(MUTE_KEY, false);
 let cachedVoice: SpeechSynthesisVoice | null | undefined;
+let cachedEnglishVoice: SpeechSynthesisVoice | null | undefined;
+
+/** Hebrew for instructions, English for the words in English lessons. */
+export type Lang = 'he' | 'en';
 
 // Server-side voice (Azure). When set, speech is played from /tts audio files.
 let serverVoice: string | null = null;
@@ -69,18 +73,32 @@ export function hebrewVoice(): SpeechSynthesisVoice | null {
     return cachedVoice;
 }
 
+/** An installed English browser voice, preferring American English. */
+export function englishVoice(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    if (cachedEnglishVoice) return cachedEnglishVoice;
+
+    const voices = window.speechSynthesis.getVoices();
+    if (voices.length === 0) return null;
+
+    const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    cachedEnglishVoice = english.find((v) => v.lang === 'en-US' && v.localService) ?? english.find((v) => v.lang === 'en-US') ?? english[0] ?? null;
+    return cachedEnglishVoice;
+}
+
 export function onVoicesReady(callback: () => void): () => void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return () => {};
     const handler = () => {
         cachedVoice = undefined;
+        cachedEnglishVoice = undefined;
         callback();
     };
     window.speechSynthesis.addEventListener('voiceschanged', handler);
     return () => window.speechSynthesis.removeEventListener('voiceschanged', handler);
 }
 
-function ttsUrl(text: string): string {
-    return `/tts?t=${encodeURIComponent(text)}`;
+function ttsUrl(text: string, lang: Lang = 'he'): string {
+    return `/tts?t=${encodeURIComponent(text)}${lang === 'en' ? '&l=en' : ''}`;
 }
 
 // Resolves the sentence that is playing right now (when it ends, fails or is stopped).
@@ -94,7 +112,7 @@ function maxSentenceMs(text: string): number {
     return Math.min(9000, 2000 + text.length * 120);
 }
 
-function speakWithBrowser(text: string, done: () => void): void {
+function speakWithBrowser(text: string, lang: Lang, done: () => void): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
         done();
         return;
@@ -104,8 +122,9 @@ function speakWithBrowser(text: string, done: () => void): void {
     synth.cancel();
 
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'he-IL';
-    const voice = hebrewVoice();
+    utterance.lang = lang === 'en' ? 'en-US' : 'he-IL';
+    if (lang === 'en') utterance.rate = 0.9;
+    const voice = lang === 'en' ? englishVoice() : hebrewVoice();
     if (voice) utterance.voice = voice;
     utterance.onend = done;
     utterance.onerror = done;
@@ -113,7 +132,7 @@ function speakWithBrowser(text: string, done: () => void): void {
 }
 
 /** Play one sentence; the promise resolves when it has finished (or was stopped). */
-function play(text: string, token: number): Promise<void> {
+function play(text: string, token: number, lang: Lang): Promise<void> {
     return new Promise<void>((resolve) => {
         let settled = false;
         const done = () => {
@@ -128,7 +147,7 @@ function play(text: string, token: number): Promise<void> {
 
         const audio = serverVoice ? sharedPlayer() : null;
         if (!audio) {
-            speakWithBrowser(text, done);
+            speakWithBrowser(text, lang, done);
             return;
         }
 
@@ -136,10 +155,10 @@ function play(text: string, token: number): Promise<void> {
         audio.onended = done;
         audio.onerror = () => {
             // The server couldn't produce audio (not configured, quota, network): use the browser voice.
-            if (token === playToken) speakWithBrowser(text, done);
+            if (token === playToken) speakWithBrowser(text, lang, done);
             else done();
         };
-        audio.src = ttsUrl(text);
+        audio.src = ttsUrl(text, lang);
         audio.play().catch((error: unknown) => {
             const name = error instanceof DOMException ? error.name : '';
             // Autoplay blocked before the first tap, or replaced by a newer sentence: just move on.
@@ -147,7 +166,7 @@ function play(text: string, token: number): Promise<void> {
                 done();
                 return;
             }
-            speakWithBrowser(text, done);
+            speakWithBrowser(text, lang, done);
         });
     });
 }
@@ -157,26 +176,28 @@ function play(text: string, token: number): Promise<void> {
  * with `queue: true` it waits for the current sentence to finish first
  * (used when moving to the next exercise or screen, so nothing gets cut off).
  */
-export function speak(text: string, options: { force?: boolean; queue?: boolean } = {}): Promise<void> {
+export function speak(text: string, options: { force?: boolean; queue?: boolean; lang?: Lang } = {}): Promise<void> {
     if (muted && !options.force) return Promise.resolve();
+    const lang = options.lang ?? 'he';
 
     if (options.queue) {
         const token = playToken;
-        busy = busy.then(() => (token === playToken ? play(text, token) : undefined));
+        busy = busy.then(() => (token === playToken ? play(text, token, lang) : undefined));
         return busy;
     }
 
     stopSpeaking();
     const token = playToken;
-    busy = play(text, token);
+    busy = play(text, token, lang);
     return busy;
 }
 
 /** Warm the server cache and the browser cache for upcoming sentences. */
-export function prefetchSpeech(texts: string[]): void {
+export function prefetchSpeech(texts: (string | { text: string; lang: Lang })[]): void {
     if (!serverVoice) return;
-    for (const text of texts) {
-        void fetch(ttsUrl(text)).catch(() => {});
+    for (const item of texts) {
+        const [text, lang] = typeof item === 'string' ? [item, 'he' as Lang] : [item.text, item.lang];
+        void fetch(ttsUrl(text, lang)).catch(() => {});
     }
 }
 

@@ -2,7 +2,8 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\KidProfile;
+use App\Game\CurrentKid;
+use App\Game\Curriculum;
 use App\Speech\Speech;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -24,22 +25,16 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'kid' => fn () => $this->kid(),
+            'grades' => Curriculum::GRADES,
             'starsPerSticker' => (int) config('dandan.stars_per_sticker'),
             // Name of the server voice when server-side speech is configured, otherwise null.
             'serverVoice' => Speech::fromConfig()?->voice(),
         ];
     }
 
-    /**
-     * @return array{stars: int, stickers: int}
-     */
-    private function kid(): array
+    /** @return array<string, mixed>|null the kid playing on this device */
+    private function kid(): ?array
     {
-        $profile = KidProfile::current();
-
-        return [
-            'stars' => $profile->stars,
-            'stickers' => $profile->stickersUnlocked(),
-        ];
+        return CurrentKid::get()?->toShared();
     }
 }
