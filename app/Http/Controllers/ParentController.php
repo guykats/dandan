@@ -8,6 +8,7 @@ use App\Game\GameService;
 use App\Models\Attempt;
 use App\Models\KidProfile;
 use App\Models\Round;
+use App\Models\StationProgress;
 use App\Speech\Speech;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,8 @@ class ParentController extends Controller
         $kids = KidProfile::query()->orderBy('id')->get();
         $kid = $kids->firstWhere('id', (int) $request->query('kid')) ?? $kids->first();
         $subject = array_key_exists((string) $request->query('subject'), Curriculum::SUBJECTS) ? (string) $request->query('subject') : 'math';
+        $grade = (int) $request->query('grade', 0);
+        $grade = array_key_exists($grade, Curriculum::GRADES) ? $grade : ($kid?->grade ?? 1);
 
         return Inertia::render('Parent', [
             'kids' => $kids->map(fn (KidProfile $k) => [
@@ -44,7 +47,7 @@ class ParentController extends Controller
             ]),
             'avatars' => KidProfile::AVATARS,
             'subjects' => Curriculum::SUBJECTS,
-            'selected' => $kid ? $this->kidReport($kid, $subject, $game) : null,
+            'selected' => $kid ? $this->kidReport($kid, $subject, $grade, $game) : null,
             'unlockMinutes' => (int) config('dandan.parent_unlock_minutes'),
             'voiceLab' => ($tts = Speech::fromConfig()) ? [
                 'voices' => $tts->availableVoices(),
@@ -58,9 +61,9 @@ class ParentController extends Controller
     }
 
     /** @return array<string, mixed> progress and statistics of one kid in one subject */
-    private function kidReport(KidProfile $kid, string $subject, GameService $game): array
+    private function kidReport(KidProfile $kid, string $subject, int $grade, GameService $game): array
     {
-        $track = $game->trackFor($kid, $subject);
+        $track = Curriculum::track($subject, $grade);
         $finished = Round::query()->finished()->where('kid_profile_id', $kid->id)->where('track', $track->key());
         $attempts = Attempt::query()->whereHas('round', fn ($q) => $q->finished()->where('kid_profile_id', $kid->id)->where('track', $track->key()));
 
@@ -116,6 +119,10 @@ class ParentController extends Controller
                 'stickers' => $kid->stickersUnlocked(),
             ],
             'subject' => $subject,
+            'grade' => $track->grade,
+            // Grades this kid has played in this subject, for the parent's grade tabs.
+            'playedGrades' => StationProgress::query()->where('kid_profile_id', $kid->id)->where('track', 'like', "{$subject}-%")
+                ->distinct()->pluck('track')->map(fn ($t) => (int) explode('-', $t)[1])->sort()->values(),
             'journey' => [
                 'current' => $journey['current'],
                 'currentTitle' => $track->find($journey['current'])['title'],
@@ -208,9 +215,10 @@ class ParentController extends Controller
     {
         $validated = $request->validate([
             'subject' => ['required', Rule::in(array_keys(Curriculum::SUBJECTS))],
+            'grade' => ['nullable', 'integer', Rule::in(array_keys(Curriculum::GRADES))],
             'station' => ['required', 'integer', 'min:1'],
         ]);
-        $track = $game->trackFor($kid, $validated['subject']);
+        $track = Curriculum::track($validated['subject'], (int) ($validated['grade'] ?? $kid->grade));
         abort_if($validated['station'] > $track->count(), 422);
 
         $game->unlockUpTo($kid, $track, (int) $validated['station']);

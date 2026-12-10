@@ -29,6 +29,8 @@ interface KidRow {
 interface Report {
     kid: { id: number; name: string; grade: number; gradeLabel: string; stars: number; stickers: number };
     subject: SubjectId;
+    grade: number;
+    playedGrades: number[];
     journey: {
         current: number;
         currentTitle: string;
@@ -264,10 +266,11 @@ export default function Parent({ kids, avatars, subjects, selected, unlockMinute
         setEditing(false);
         setConfirmReset(false);
         setConfirmDelete(false);
-    }, [selected?.kid.id, selected?.subject, selected?.journey.current]);
+    }, [selected?.kid.id, selected?.subject, selected?.grade, selected?.journey.current]);
 
-    const show = (kid: number, subject: SubjectId = selected?.subject ?? 'math') =>
-        router.get('/parent', { kid, subject }, { preserveScroll: true, preserveState: true });
+    const { grades } = usePage<SharedProps>().props;
+    const show = (kid: number, subject: SubjectId = selected?.subject ?? 'math', grade?: number) =>
+        router.get('/parent', grade ? { kid, subject, grade } : { kid, subject }, { preserveScroll: true, preserveState: true });
 
     const kidUrl = selected ? `/parent/kids/${selected.kid.id}` : '';
 
@@ -331,7 +334,7 @@ export default function Parent({ kids, avatars, subjects, selected, unlockMinute
                                         onSubmit={(values) => router.put(kidUrl, values, { preserveScroll: true, onSuccess: () => setEditing(false) })}
                                         onCancel={() => setEditing(false)}
                                     />
-                                    <p className="mt-2 text-sm text-slate-500">שינוי כיתה מעביר למסלול השאלות של הכיתה החדשה. ההתקדמות בכל כיתה נשמרת.</p>
+                                    <p className="mt-2 text-sm text-slate-500">זו הכיתה שהילד פותח בה. הוא יכול לעבור לכל כיתה בעצמו ממסך הבית, וההתקדמות בכל כיתה נשמרת בנפרד.</p>
                                 </div>
                             ) : (
                                 <>
@@ -369,18 +372,38 @@ export default function Parent({ kids, avatars, subjects, selected, unlockMinute
                                 <button
                                     key={id}
                                     type="button"
-                                    onClick={() => show(selected.kid.id, id)}
+                                    onClick={() => show(selected.kid.id, id, selected.grade)}
                                     className={`rounded-xl px-5 py-2 text-lg font-semibold ${selected.subject === id ? 'bg-slate-800 text-white' : 'bg-white shadow-sm hover:bg-slate-50'}`}
                                 >
                                     {name}
                                 </button>
                             ))}
                         </nav>
+                        <nav className="mb-4 flex flex-wrap items-center gap-2" aria-label="כיתה">
+                            <span className="text-sm text-slate-500">כיתה:</span>
+                            {Object.entries(grades).map(([value, label]) => {
+                                const g = Number(value);
+                                const played = selected.playedGrades.includes(g);
+                                return (
+                                    <button
+                                        key={value}
+                                        type="button"
+                                        onClick={() => show(selected.kid.id, selected.subject, g)}
+                                        className={`relative rounded-xl px-3 py-1.5 font-semibold ${selected.grade === g ? 'bg-sky-600 text-white' : 'bg-white shadow-sm hover:bg-slate-50'}`}
+                                        title={played ? 'יש התקדמות בכיתה הזאת' : undefined}
+                                    >
+                                        {label.replace('כיתה ', '')}
+                                        {played && <span className="absolute -top-1 -left-1 h-2.5 w-2.5 rounded-full bg-emerald-500" />}
+                                    </button>
+                                );
+                            })}
+                            <span className="text-sm text-slate-500">· כרגע משחק ב{selected.kid.gradeLabel}</span>
+                        </nav>
 
                         <section className="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
                             <Tile label="תחנה נוכחית" value={selected.journey.current} sub={selected.journey.currentTitle} />
                             <Tile label="תחנות שעברו" value={`${selected.journey.passed} מתוך ${selected.journey.total}`} sub={`${selected.journey.stationStars} כוכבי תחנות מתוך ${selected.journey.total * 3}`} />
-                            <Tile label="סבבים שהושלמו" value={selected.stats.rounds} sub={selected.kid.gradeLabel} />
+                            <Tile label="סבבים שהושלמו" value={selected.stats.rounds} sub={grades[String(selected.grade)]} />
                             <Tile label="כוכבים ומדבקות" value={selected.kid.stars} sub={`${selected.kid.stickers} מדבקות נפתחו (בכל המקצועות)`} />
                         </section>
 
@@ -454,7 +477,7 @@ export default function Parent({ kids, avatars, subjects, selected, unlockMinute
                                         </select>
                                         <button
                                             type="button"
-                                            onClick={() => router.post(`${kidUrl}/unlock-to`, { subject: selected.subject, station: unlockTarget }, { preserveScroll: true })}
+                                            onClick={() => router.post(`${kidUrl}/unlock-to`, { subject: selected.subject, grade: selected.grade, station: unlockTarget }, { preserveScroll: true })}
                                             disabled={unlockTarget <= selected.journey.current}
                                             className="rounded-xl bg-sky-600 px-4 py-2 font-semibold text-white hover:bg-sky-700 disabled:bg-slate-300"
                                         >

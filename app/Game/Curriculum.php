@@ -3,11 +3,17 @@
 namespace App\Game;
 
 use App\Game\Tracks\EnglishGrade1;
+use App\Game\Tracks\EnglishGrade2;
 use App\Game\Tracks\EnglishGrade3;
 use App\Game\Tracks\EnglishGrade4;
+use App\Game\Tracks\EnglishGrade5;
+use App\Game\Tracks\EnglishGrade6;
 use App\Game\Tracks\MathGrade1;
+use App\Game\Tracks\MathGrade2;
 use App\Game\Tracks\MathGrade3;
 use App\Game\Tracks\MathGrade4;
+use App\Game\Tracks\MathGrade5;
+use App\Game\Tracks\MathGrade6;
 use InvalidArgumentException;
 
 /** All tracks, by subject and grade. */
@@ -20,8 +26,11 @@ class Curriculum
 
     public const GRADES = [
         1 => 'כיתה א׳',
+        2 => 'כיתה ב׳',
         3 => 'כיתה ג׳',
         4 => 'כיתה ד׳',
+        5 => 'כיתה ה׳',
+        6 => 'כיתה ו׳',
     ];
 
     /** Skill names for the parent screen, per subject. */
@@ -41,6 +50,12 @@ class Curriculum
             'fraction' => 'שברים',
             'divisible' => 'התחלקות',
             'word' => 'בעיות מילוליות',
+            'decimal' => 'עשרוניים',
+            'percent' => 'אחוזים',
+            'ratio' => 'יחס',
+            'average' => 'ממוצע',
+            'theory' => 'ראשוניים ומחלקים',
+            'power' => 'חזקות',
         ],
         'english' => [
             'listen' => 'הבנת הנשמע',
@@ -63,11 +78,17 @@ class Curriculum
 
         return self::$cache[$key] ??= match ($key) {
             'math-1' => MathGrade1::make(),
+            'math-2' => MathGrade2::make(),
             'math-3' => MathGrade3::make(),
             'math-4' => MathGrade4::make(),
+            'math-5' => MathGrade5::make(),
+            'math-6' => MathGrade6::make(),
             'english-1' => EnglishGrade1::make(),
+            'english-2' => EnglishGrade2::make(),
             'english-3' => EnglishGrade3::make(),
             'english-4' => EnglishGrade4::make(),
+            'english-5' => EnglishGrade5::make(),
+            'english-6' => EnglishGrade6::make(),
             default => throw new InvalidArgumentException("Unknown track: {$key}"),
         };
     }
@@ -83,7 +104,7 @@ class Curriculum
         return self::track($subject, (int) $grade);
     }
 
-    /** The closest supported grade (e.g. grade 2 plays the grade 1 track). */
+    /** A supported grade: below 1 is 1, above the highest is the highest. */
     public static function normalizeGrade(int $grade): int
     {
         $best = 1;

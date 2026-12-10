@@ -43,8 +43,10 @@ class QuestionGeneratorTest extends TestCase
 
     public function test_grades_map_to_the_closest_track(): void
     {
-        $this->assertSame('math-1', Curriculum::track('math', 2)->key());
-        $this->assertSame('english-4', Curriculum::track('english', 6)->key());
+        $this->assertSame('math-2', Curriculum::track('math', 2)->key());
+        $this->assertSame('english-6', Curriculum::track('english', 9)->key());
+        $this->assertSame('math-1', Curriculum::track('math', 0)->key());
+        $this->assertCount(12, self::tracks());
         $this->assertSame('math-3', Curriculum::fromKey('math-3')?->key());
         $this->assertNull(Curriculum::fromKey('art-1'));
     }

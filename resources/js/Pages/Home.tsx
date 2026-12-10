@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import Eagle, { type EagleMood } from '../Components/Eagle';
 import SpeechBubble from '../Components/SpeechBubble';
@@ -22,7 +22,7 @@ const LOOK: Record<SubjectId, { icon: string; bg: string; button: string; title:
 };
 
 export default function Home({ subjects }: { subjects: SubjectCard[] }) {
-    const { kid, starsPerSticker } = usePage<SharedProps>().props;
+    const { kid, grades, starsPerSticker } = usePage<SharedProps>().props;
     const [mood, setMood] = useState<EagleMood>('idle');
     const compact = useCompact();
 
@@ -54,6 +54,31 @@ export default function Home({ subjects }: { subjects: SubjectCard[] }) {
                         מה נלמד היום?
                     </SpeechBubble>
                 </div>
+
+                <nav className="flex flex-wrap items-center justify-center gap-2 rounded-3xl bg-white/70 px-3 py-2 shadow sm:gap-3 sm:px-5" aria-label="בחירת כיתה">
+                    <span className="text-lg font-bold text-sky-800 sm:text-xl">כיתה:</span>
+                    {Object.entries(grades).map(([value, label]) => {
+                        const active = Number(value) === kid?.grade;
+                        return (
+                            <button
+                                key={value}
+                                type="button"
+                                aria-pressed={active}
+                                title={label}
+                                onClick={() => {
+                                    if (active) return;
+                                    void speak(label);
+                                    router.post('/grade', { grade: Number(value) }, { preserveScroll: true });
+                                }}
+                                className={`toy-btn flex h-12 w-12 items-center justify-center text-2xl font-extrabold sm:h-14 sm:w-14 sm:text-3xl ${
+                                    active ? 'bg-amber-400 text-sky-950 ring-4 ring-amber-200' : 'bg-white text-sky-800'
+                                }`}
+                            >
+                                {label.replace('כיתה ', '')}
+                            </button>
+                        );
+                    })}
+                </nav>
 
                 <div className="grid w-full max-w-4xl gap-4 sm:grid-cols-2 sm:gap-6">
                     {subjects.map((subject) => {

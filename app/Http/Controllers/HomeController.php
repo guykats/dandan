@@ -7,6 +7,7 @@ use App\Game\GameService;
 use App\Models\KidProfile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -33,6 +34,17 @@ class HomeController extends Controller
         }
 
         return Inertia::render('Home', ['subjects' => $subjects]);
+    }
+
+    /** Kids may play any grade; every grade is a separate journey with its own progress. */
+    public function grade(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'grade' => ['required', 'integer', Rule::in(array_keys(Curriculum::GRADES))],
+        ]);
+        $this->kid($request)->update(['grade' => (int) $validated['grade']]);
+
+        return redirect()->route('home');
     }
 
     public function journey(Request $request, string $subject): Response

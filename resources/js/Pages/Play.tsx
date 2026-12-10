@@ -198,7 +198,7 @@ export default function Play({ roundId, subject, station, worlds, questions }: P
                                 dir="auto"
                                 disabled={wrong || solved}
                                 onClick={() => choose(choice)}
-                                className={`toy-btn px-2 font-extrabold break-words transition-colors ${layout.button} ${
+                                className={`toy-btn px-2 font-extrabold transition-colors ${layout.button} ${
                                     right ? 'bg-emerald-400 text-white' : wrong ? 'bg-slate-200 text-slate-400 opacity-60' : 'bg-white text-sky-900 hover:bg-amber-50'
                                 } ${shaking === choice ? 'animate-shake' : ''}`}
                             >
@@ -239,11 +239,14 @@ function buttonLayout(question: Question): { grid: string; button: string } {
         // Whole sentences (meanings of English sentences): one or two per row.
         return { grid: 'max-w-4xl grid-cols-1 sm:grid-cols-2', button: 'min-h-16 py-3 text-xl sm:min-h-20 sm:text-3xl' };
     }
-    if (longest > 6) {
-        return { grid: `max-w-4xl ${count === 4 ? 'grid-cols-2 lg:grid-cols-4' : columns}`, button: 'h-20 text-2xl sm:h-28 sm:text-4xl short:h-16 short:text-2xl' };
+    if (longest > 8) {
+        return { grid: `max-w-4xl ${count === 4 ? 'grid-cols-2' : columns}`, button: 'h-20 whitespace-nowrap text-2xl sm:h-28 sm:text-4xl short:h-16 short:text-2xl' };
+    }
+    if (longest > 5) {
+        return { grid: `max-w-4xl ${count === 4 ? 'grid-cols-2 lg:grid-cols-4' : columns}`, button: 'h-20 whitespace-nowrap text-2xl sm:h-28 sm:text-4xl short:h-16 short:text-2xl' };
     }
     if (longest > 3) {
-        return { grid: `max-w-3xl ${columns}`, button: 'h-20 text-3xl sm:h-32 sm:text-5xl short:h-16 short:text-3xl' };
+        return { grid: `max-w-3xl ${columns}`, button: 'h-20 whitespace-nowrap text-3xl sm:h-32 sm:text-5xl short:h-16 short:text-3xl' };
     }
     return { grid: `max-w-3xl ${columns}`, button: 'h-20 text-5xl sm:h-32 sm:text-7xl short:h-16 short:text-4xl' };
 }

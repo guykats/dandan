@@ -105,9 +105,17 @@ class ParentAreaTest extends TestCase
         $this->put("/parent/kids/{$kid->id}", ['name' => 'נועם', 'grade' => 4, 'avatar' => '🐼'])->assertRedirect();
         $this->assertSame(4, $kid->fresh()->grade);
 
+        $this->post("/parent/kids/{$kid->id}/unlock-to", ['subject' => 'math', 'grade' => 6, 'station' => 3])->assertRedirect();
+        $this->get("/parent?kid={$kid->id}&subject=math&grade=6")->assertInertia(fn (Assert $page) => $page
+            ->where('selected.grade', 6)
+            ->where('selected.journey.current', 3)
+            ->where('selected.playedGrades', [6])
+        );
+
         $this->get("/parent?kid={$kid->id}&subject=english")->assertInertia(fn (Assert $page) => $page
             ->where('selected.kid.id', $kid->id)
             ->where('selected.subject', 'english')
+            ->where('selected.grade', 4)
             ->where('selected.journey.total', 40)
             ->has('selected.skills.grammar')
         );

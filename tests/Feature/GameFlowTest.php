@@ -203,9 +203,29 @@ class GameFlowTest extends TestCase
         $this->finish($round, 10)->assertForbidden();
     }
 
+    public function test_a_kid_can_switch_to_any_grade_with_separate_journeys(): void
+    {
+        $this->finish($this->startRound(1), 10)->assertOk();
+
+        $this->post('/grade', ['grade' => 5])->assertRedirect('/');
+        $this->assertSame(5, $this->kid->fresh()->grade);
+        $this->get('/journey/math')->assertInertia(fn (Assert $page) => $page
+            ->where('current', 1)
+            ->where('worlds.0.name', 'מספרים גדולים')
+        );
+        $this->assertSame('math-5', $this->startRound(1)->track);
+
+        // Back in grade 1, the old progress is still there.
+        $this->post('/grade', ['grade' => 1]);
+        $this->get('/journey/math')->assertInertia(fn (Assert $page) => $page->where('current', 2));
+
+        $this->post('/grade', ['grade' => 7])->assertSessionHasErrors('grade');
+        $this->assertSame(1, $this->kid->fresh()->grade);
+    }
+
     public function test_english_rounds_for_every_grade(): void
     {
-        foreach ([1, 3, 4] as $grade) {
+        foreach ([1, 2, 3, 4, 5, 6] as $grade) {
             $this->kid->update(['grade' => $grade]);
             $round = $this->startRound(1, 'english');
             $this->assertSame("english-{$grade}", $round->track);

@@ -62,6 +62,12 @@ class QuestionFactory
             'fraction' => $this->fraction($spec, $choiceCount),
             'divisible' => $this->divisible($spec, $choiceCount),
             'word' => $this->wordProblem($spec, $choiceCount),
+            'decimal' => $this->decimal($spec, $choiceCount),
+            'percent' => $this->percent($spec, $choiceCount),
+            'theory' => $this->numberTheory($spec, $choiceCount),
+            'average' => $this->average($choiceCount),
+            'ratio' => $this->ratio($choiceCount),
+            'power' => $this->power($choiceCount),
             default => throw new InvalidArgumentException("Unknown kind: {$spec['kind']}"),
         };
     }
@@ -128,6 +134,16 @@ class QuestionFactory
                 $a = $this->int(max(1, $sum - 10), min(10, $sum - 1));
 
                 return $this->random->getInt(0, 1) ? [$a, $sum - $a] : [$sum - $a, $a];
+            case 'round_tens':
+                // 30 + 40 within 100.
+                $a = $this->int(1, 8) * 10;
+
+                return [$a, $this->int(1, 10 - $a / 10) * 10];
+            case 'two_one':
+                // 34 + 5, sometimes crossing the ten.
+                $a = $this->int(11, 89);
+
+                return [$a, $this->int(1, min(9, 100 - $a))];
             case 'two_digit':
                 // No carrying: units and tens each stay below 10.
                 do {
@@ -218,6 +234,14 @@ class QuestionFactory
                 $a = $this->int(2, 20);
 
                 return [$a, $this->int(1, min(10, $a))];
+            case 'round_tens':
+                $a = $this->int(2, 10) * 10;
+
+                return [$a, $this->int(1, $a / 10 - 1) * 10];
+            case 'two_one':
+                $a = $this->int(12, 99);
+
+                return [$a, $this->int(1, 9)];
             case 'two_digit':
                 do {
                     $a = $this->int(21, 99);
@@ -283,6 +307,8 @@ class QuestionFactory
             'hundreds' => [$this->int(2, 9), $this->int(1, 9) * 100],
             'two_by_one' => [$this->int(12, 49), $this->int(2, 9)],
             'three_by_one' => [$this->int(101, 499), $this->int(2, 9)],
+            'two_by_two' => [$this->int(11, 49), $this->int(11, 29)],
+            'round_big' => [$this->int(2, 9) * 10, $this->int(2, 9) * 100],
             default => throw new InvalidArgumentException("Unknown mul mode: {$mode}"),
         };
 
@@ -306,6 +332,8 @@ class QuestionFactory
             'tens' => [$this->int(2, 9), $this->int(1, 9) * 10],
             'two_by_one' => [$d = $this->int(2, 6), $this->int(11, intdiv(99, $d))],
             'three_by_one' => [$d = $this->int(2, 9), $this->int(21, intdiv(999, $d))],
+            'long' => [$d = $this->int(3, 9), $this->int(112, intdiv(9999, $d))],
+            'by_two_digit' => [$this->int(11, 25), $this->int(3, 30)],
             default => throw new InvalidArgumentException("Unknown div mode: {$mode}"),
         };
 
@@ -490,7 +518,7 @@ class QuestionFactory
             case 'big':
                 // ? + 250 = 600 with whole tens, up to $max.
                 $max = (int) ($spec['max'] ?? 1000);
-                $step = $max > 1000 ? 100 : 10;
+                $step = $max > 1000 ? 100 : ($max > 100 ? 10 : 1);
                 $c = $this->int(10, intdiv($max, $step)) * $step;
                 $a = $this->int(1, intdiv($c, $step) - 1) * $step;
                 $op = $this->pick(['+', '-']);
@@ -517,6 +545,10 @@ class QuestionFactory
 
         if ($mode === 'mul_expression') {
             return $this->compareMul();
+        }
+
+        if ($mode === 'decimal') {
+            return $this->compareDecimals();
         }
 
         $left = $this->int(1, $max);
@@ -696,7 +728,7 @@ class QuestionFactory
 
     // ------------------------------------------------------- grades 3 and 4
 
-    private const PLACES = ['יחידות', 'עשרות', 'מאות', 'אלפים'];
+    private const PLACES = ['יחידות', 'עשרות', 'מאות', 'אלפים', 'עשרות האלפים', 'מאות האלפים'];
 
     /**
      * digit: which digit is in the hundreds place; value: what is the 3 in 4,372 worth;
@@ -763,13 +795,19 @@ class QuestionFactory
         $down = intdiv($n, $to) * $to;
         $answer = $n - $down >= $to / 2 ? $down + $to : $down;
         $other = $answer === $down ? $down + $to : $down;
-        $placeName = $to === 10 ? 'לעשרות' : ($to === 100 ? 'למאות' : 'לאלפים');
+        $placeName = match ($to) {
+            10 => 'לעשרות',
+            100 => 'למאות',
+            default => 'לאלפים',
+        };
         $coarser = $to * 10;
         $coarse = (int) (round($n / $coarser) * $coarser);
 
-        return $this->prompt('round', "{$n} ← {$placeName}", "עגל את המספר {$n} {$placeName} הקרובות", $answer,
+        $nearest = $to === 1000 ? 'הקרובים' : 'הקרובות';
+
+        return $this->prompt('round', "{$n} ← {$placeName}", "עגל את המספר {$n} {$placeName} {$nearest}", $answer,
             $this->numberChoices($answer, [$other, $coarse, $n, $answer + $to, $answer - $to, $down - $to], 0, $max + $coarser, $choiceCount),
-            ['text' => "עגל {$placeName} הקרובות", 'big' => $this->formatNumber($n)],
+            ['text' => "עגל {$placeName} {$nearest}", 'big' => $this->formatNumber($n)],
             ['kind' => 'text', 'text' => 'מסתכלים על הספרה שמימין: 5 ומעלה מעגלים למעלה']);
     }
 
@@ -886,6 +924,75 @@ class QuestionFactory
                     $this->numberChoices($answer, [$answer + 1, $answer - 1, $add ? $answer + $d : $x + $y, $add ? abs($x - $y) : $x + $y], 0, $d * 2, $choiceCount),
                     ['big' => "{{$x}/{$d}} {$sign} {{$y}/{$d}} = {?/{$d}}"],
                     ['kind' => 'text', 'text' => 'המכנה נשאר אותו דבר, '.($add ? 'מחברים' : 'מחסירים').' רק את המונים']);
+
+            case 'add_diff':
+                // 1/2 + 1/4 = ?/4: one denominator is a multiple of the other.
+                $d1 = (int) $this->pick([2, 3, 4, 5]);
+                $k = $this->int(2, 3);
+                $d2 = $d1 * $k;
+                do {
+                    $n1 = $this->int(1, $d1 - 1);
+                    $n2 = $this->int(1, $d2 - 1);
+                } while ($n1 * $k + $n2 > $d2);
+                $answer = $n1 * $k + $n2;
+
+                return $this->prompt('fraction', "{$n1}/{$d1} + {$n2}/{$d2}", 'כמה זה? מחברים שברים עם מכנים שונים', $answer,
+                    $this->numberChoices($answer, [$n1 + $n2, $answer + 1, $answer - 1, $answer + $k], 1, $d2 * 2, $choiceCount),
+                    ['big' => "{{$n1}/{$d1}} + {{$n2}/{$d2}} = {?/{$d2}}"],
+                    ['kind' => 'text', 'text' => "קודם מרחיבים: {$n1}/{$d1} = ".($n1 * $k)."/{$d2}"]);
+
+            case 'simplify':
+                // 6/8 = 3/? (or ?/4)
+                $d = (int) $this->pick([3, 4, 5, 6, 7, 8, 9, 10]);
+                $n = $this->int(1, $d - 1);
+                while ($this->gcd($n, $d) > 1) {
+                    $n = $this->int(1, $d - 1);
+                }
+                $k = $this->int(2, 5);
+                $askNum = $this->random->getInt(0, 1) === 1;
+                $answer = $askNum ? $n : $d;
+                $big = '{'.($n * $k).'/'.($d * $k).'} = '.($askNum ? "{?/{$d}}" : "{{$n}/?}");
+
+                return $this->prompt('fraction', ($n * $k).'/'.($d * $k).' = '.($askNum ? "?/{$d}" : "{$n}/?"), 'צמצם את השבר. איזה מספר חסר?', $answer,
+                    $this->numberChoices($answer, [$answer + 1, $answer - 1, $answer * 2, $answer + $k], 1, 20, $choiceCount),
+                    ['big' => $big],
+                    ['kind' => 'text', 'text' => "מחלקים את המונה ואת המכנה ב-{$k}"]);
+
+            case 'mixed':
+                // 11/4 = 2 and ?/4
+                $d = $this->int(3, 9);
+                $whole = $this->int(1, 4);
+                $rest = $this->int(1, $d - 1);
+                $top = $whole * $d + $rest;
+
+                return $this->prompt('fraction', "{$top}/{$d} = {$whole} ?/{$d}", 'הפוך לשבר מעורב. איזה מספר חסר?', $rest,
+                    $this->numberChoices($rest, [$rest + 1, $rest - 1, $whole, $d - $rest], 0, $d + 2, $choiceCount),
+                    ['big' => "{{$top}/{$d}} = {$whole}{?/{$d}}"],
+                    ['kind' => 'text', 'text' => "כמה פעמים {$d} נכנס ב-{$top}, ומה נשאר?"]);
+
+            case 'multiply':
+                // 2/3 × 6 = ?, or 2/3 × 3/4 = ?/12
+                if ($this->random->getInt(0, 1)) {
+                    $d = $this->int(2, 9);
+                    $n = $this->int(1, $d - 1);
+                    $m = $d * $this->int(1, 6);
+                    $answer = intdiv($n * $m, $d);
+
+                    return $this->prompt('fraction', "{$n}/{$d} × {$m}", 'כמה זה? כפל שבר במספר', $answer,
+                        $this->numberChoices($answer, [$n * $m, intdiv($m, $d), $answer + $n, $answer - $n], 0, max(20, $n * $m + 5), $choiceCount),
+                        ['big' => "{{$n}/{$d}} × {$m} = ?"],
+                        ['kind' => 'text', 'text' => "מחלקים את {$m} ב-{$d} וכופלים ב-{$n}"]);
+                }
+                $d1 = $this->int(2, 5);
+                $d2 = $this->int(2, 5);
+                $n1 = $this->int(1, $d1 - 1);
+                $n2 = $this->int(1, $d2 - 1);
+                $answer = $n1 * $n2;
+
+                return $this->prompt('fraction', "{$n1}/{$d1} × {$n2}/{$d2}", 'כמה זה? כופלים מונה במונה ומכנה במכנה', $answer,
+                    $this->numberChoices($answer, [$n1 + $n2, $answer + 1, $answer + $n1, $answer * 2], 1, 25, $choiceCount),
+                    ['big' => "{{$n1}/{$d1}} × {{$n2}/{$d2}} = {?/".($d1 * $d2).'}'],
+                    ['kind' => 'text', 'text' => 'מונה כפול מונה, מכנה כפול מכנה']);
         }
 
         throw new InvalidArgumentException("Unknown fraction mode: {$mode}");
@@ -911,6 +1018,8 @@ class QuestionFactory
             5 => 'מתחלק ב-5 אם ספרת היחידות היא 0 או 5',
             9 => 'מתחלק ב-9 אם סכום הספרות מתחלק ב-9',
             10 => 'מתחלק ב-10 אם ספרת היחידות היא 0',
+            4 => 'מתחלק ב-4 אם המספר שבנוי משתי הספרות האחרונות מתחלק ב-4',
+            6 => 'מתחלק ב-6 אם הוא זוגי וגם מתחלק ב-3',
         ];
 
         return $this->prompt('divisible', "מתחלק ב-{$by}: {$answer}", "איזה מספר מתחלק ב-{$by} בלי שארית?", $answer,
@@ -1023,6 +1132,267 @@ class QuestionFactory
         $count = ($masculine ? $masc : $fem)[$n] ?? (string) $n;
 
         return "{$count} {$many}";
+    }
+
+    // -------------------------------------------------------- grades 5 and 6
+
+    /** 0.5 ? 0.45 */
+    private function compareDecimals(): array
+    {
+        do {
+            $a = $this->int(1, 99);
+            $b = $this->random->getInt(1, 5) === 1 ? $a : $this->int(1, 99);
+            // Make it tricky: one of them with one digit after the point (0.5 vs 0.45).
+            $aShort = $a % 10 === 0;
+        } while ($a === $b && $this->random->getInt(0, 1));
+
+        $text = fn (int $v) => '0.'.($v % 10 === 0 ? (string) intdiv($v, 10) : str_pad((string) $v, 2, '0', STR_PAD_LEFT));
+        [$left, $right] = [$text($a), $text($b)];
+
+        return [
+            'type' => 'compare',
+            'skill' => 'decimal',
+            'label' => "{$left} ? {$right}",
+            'speech' => 'איזה סימן מתאים בין '.$this->decimalWords($left).' לבין '.$this->decimalWords($right).'?',
+            'answer' => $this->compareAnswer($a <=> $b),
+            'choices' => [self::COMPARE_LESS, self::COMPARE_EQUAL, self::COMPARE_GREATER],
+            'data' => ['left' => ['value' => $a, 'expr' => $left], 'right' => ['value' => $b, 'expr' => $right], 'objects' => false],
+            'hint' => ['kind' => 'text', 'text' => $aShort ? '0.5 = 0.50 — משווים ספרה אחרי ספרה' : 'משווים קודם את העשיריות, אחר כך את המאיות'],
+        ];
+    }
+
+    /**
+     * Decimals: add, sub, place (which digit is tenths), shift (× or : by 10/100), mul (0.3 × 4).
+     * Answers are shown as text, so choices are indexes into labels.
+     *
+     * @param  array<string, mixed>  $spec
+     */
+    private function decimal(array $spec, int $choiceCount): array
+    {
+        $mode = $spec['mode'] ?? 'add';
+
+        if ($mode === 'place') {
+            do {
+                $n = $this->int(1001, 99999);
+            } while (count(array_unique(str_split((string) $n))) !== strlen((string) $n) || str_contains((string) $n, '0'));
+            $text = $this->dec($n, 2);
+            $ask = $this->pick(['עשיריות', 'מאיות', 'יחידות']);
+            $answer = match ($ask) {
+                'מאיות' => $n % 10,
+                'עשיריות' => intdiv($n, 10) % 10,
+                'יחידות' => intdiv($n, 100) % 10,
+            };
+
+            return $this->prompt('decimal', "ספרת ה{$ask} ב-{$text}", "מה ספרת ה{$ask} במספר ".$this->decimalWords($text).'?', $answer,
+                $this->numberChoices($answer, array_map('intval', str_split((string) $n)), 1, 9, $choiceCount),
+                ['text' => "מה ספרת ה{$ask}?", 'big' => $text], ['kind' => 'text', 'text' => 'אחרי הנקודה: עשיריות, ואחריהן מאיות']);
+        }
+
+        // Values in hundredths.
+        [$a, $op, $b, $answer, $places] = match ($mode) {
+            'add' => [$x = $this->int(11, 899), '+', $y = $this->int(11, 899), $x + $y, 2],
+            'add_tenths' => [$x = $this->int(1, 99) * 10, '+', $y = $this->int(1, 99) * 10, $x + $y, 1],
+            'sub' => [$x = $this->int(200, 999), '-', $y = $this->int(11, $x - 50), $x - $y, 2],
+            'mul' => [$x = $this->int(1, 9) * 10, '×', $y = $this->int(2, 9), $x * $y, 1],
+            'shift' => [0, '', 0, 0, 2],
+        };
+
+        if ($mode === 'shift') {
+            $n = $this->int(11, 9999);
+            $factor = $this->pick([10, 100, 1000]);
+            $times = $this->random->getInt(0, 1) === 1;
+            // Keep both the number and the result at no more than three decimal places.
+            $base = $this->dec($n, 2);
+            $result = $times ? $this->shiftString($base, strlen((string) $factor) - 1) : $this->shiftString($base, -(strlen((string) $factor) - 1));
+            $wrong = [
+                $this->shiftString($base, $times ? -(strlen((string) $factor) - 1) : strlen((string) $factor) - 1),
+                $this->shiftString($result, 1),
+                $this->shiftString($result, -1),
+            ];
+            $sym = $times ? '×' : ':';
+
+            return $this->labeled('decimal', "{$base} {$sym} {$factor}", 'כמה זה '.$this->decimalWords($base).' '.($times ? 'כפול' : 'חלקי')." {$factor}?",
+                $result, $wrong, ['big' => "{$base} {$sym} {$factor} = ?"],
+                ['kind' => 'text', 'text' => $times ? 'בכפל ב-10, 100, 1000 הנקודה זזה ימינה' : 'בחילוק ב-10, 100, 1000 הנקודה זזה שמאלה']);
+        }
+
+        $shownA = $op === '×' ? $this->dec($a, 1) : $this->dec($a, $places);
+        $shownB = $op === '×' ? (string) $b : $this->dec($b, $places);
+        $result = $this->dec($answer, $places);
+        $near = $places === 1 ? [$answer + 10, $answer - 10, $answer + 100, $answer - 100] : [$answer + 10, $answer - 10, $answer + 100, $answer + 1, $answer - 1];
+        $wrong = array_map(fn ($v) => $this->dec($v, $places), $near);
+        if ($op === '×') {
+            $wrong[] = (string) (intdiv($a, 10) * $b);
+        }
+        $wordOp = self::OP_WORDS[$op];
+        $sign = $op === '-' ? '−' : $op;
+
+        return $this->labeled('decimal', "{$shownA} {$op} {$shownB}", 'כמה זה '.$this->decimalWords($shownA)." {$wordOp} ".$this->decimalWords($shownB).'?',
+            $result, $wrong, ['big' => "{$shownA} {$sign} {$shownB} = ?"],
+            ['kind' => 'text', 'text' => $op === '×' ? 'כופלים בלי הנקודה, ואחר כך מחזירים אותה' : 'כותבים נקודה מתחת לנקודה']);
+    }
+
+    /** Move the decimal point: shiftString("3.47", 1) = "34.7". */
+    private function shiftString(string $num, int $by): string
+    {
+        [$int, $frac] = array_pad(explode('.', $num), 2, '');
+        $digits = $int.$frac;
+        $point = strlen($int) + $by;
+        if ($point <= 0) {
+            $digits = str_repeat('0', 1 - $point).$digits;
+            $point = 1;
+        }
+        if ($point > strlen($digits)) {
+            $digits .= str_repeat('0', $point - strlen($digits));
+        }
+        $out = ltrim(substr($digits, 0, $point), '0');
+        $out = $out === '' ? '0' : $out;
+        $after = rtrim(substr($digits, $point), '0');
+
+        return $after === '' ? $out : "{$out}.{$after}";
+    }
+
+    /** Hundredths as text: 345 → "3.45", 340 → "3.4", 300 → "3". */
+    private function dec(int $hundredths, int $places = 2): string
+    {
+        $neg = $hundredths < 0 ? '-' : '';
+        $v = abs($hundredths);
+        $text = intdiv($v, 100).'.'.str_pad((string) ($v % 100), 2, '0', STR_PAD_LEFT);
+        $text = rtrim(rtrim($text, '0'), '.');
+
+        return $neg.$text;
+    }
+
+    /** "3.45" spoken: "3 נקודה 45". */
+    private function decimalWords(string $n): string
+    {
+        return str_replace('.', ' נקודה ', $n);
+    }
+
+    /** 25% of 80. */
+    private function percent(array $spec, int $choiceCount): array
+    {
+        $p = (int) $this->pick($spec['percents'] ?? [10, 20, 25, 50, 75]);
+        $unit = intdiv(100, $this->gcd($p, 100));
+        $whole = $unit * $this->int(2, 20);
+        $answer = intdiv($whole * $p, 100);
+
+        return $this->prompt('percent', "{$p}% מ-{$whole}", "כמה זה {$p} אחוז מ-{$whole}?", $answer,
+            $this->numberChoices($answer, [$whole - $answer, intdiv($whole, 10), $answer + 10, $answer * 2, $answer - 5], 1, $whole * 2, $choiceCount),
+            ['text' => 'כמה זה?', 'big' => "{$p}% מ־{$whole}", 'bigDir' => 'rtl'],
+            ['kind' => 'text', 'text' => [10 => '10% זה עשירית', 20 => '20% זה חמישית', 25 => '25% זה רבע', 50 => '50% זה חצי', 75 => '75% זה שלושה רבעים'][$p] ?? "{$p}% זה {$p} חלקי 100"]);
+    }
+
+    /** gcd, lcm, prime. */
+    private function numberTheory(array $spec, int $choiceCount): array
+    {
+        $mode = $spec['mode'] ?? $this->pick(['gcd', 'lcm', 'prime']);
+
+        if ($mode === 'prime') {
+            $primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97];
+            $answer = (int) $this->pick($primes);
+            $choices = [$answer];
+            while (count($choices) < $choiceCount) {
+                $n = $this->int(4, 99);
+                if (! in_array($n, $primes, true) && ! in_array($n, $choices, true)) {
+                    $choices[] = $n;
+                }
+            }
+
+            return $this->prompt('theory', "ראשוני: {$answer}", 'איזה מספר הוא מספר ראשוני?', $answer, $this->random->shuffleArray($choices),
+                ['text' => 'איזה מספר ראשוני?'], ['kind' => 'text', 'text' => 'מספר ראשוני מתחלק רק ב-1 ובעצמו']);
+        }
+
+        do {
+            $g = $this->int(2, 9);
+            $a = $g * $this->int(1, 6);
+            $b = $g * $this->int(1, 6);
+        } while ($a === $b || $this->gcd($a, $b) !== $g || $a * $b / $g > 120);
+
+        if ($mode === 'gcd') {
+            return $this->prompt('theory', "ממג״ב({$a}, {$b})", "מה המחלק המשותף הגדול ביותר של {$a} ושל {$b}?", $g,
+                $this->numberChoices($g, [$g * 2, intdiv($g, 2), $g + 1, min($a, $b)], 1, max($a, $b), $choiceCount),
+                ['text' => 'המחלק המשותף הגדול ביותר', 'big' => "{$a}, {$b}"], ['kind' => 'text', 'text' => 'המספר הגדול ביותר ששני המספרים מתחלקים בו']);
+        }
+
+        $lcm = intdiv($a * $b, $g);
+
+        return $this->prompt('theory', "כמ״ק({$a}, {$b})", "מה הכפולה המשותפת הקטנה ביותר של {$a} ושל {$b}?", $lcm,
+            $this->numberChoices($lcm, [$a * $b, $lcm * 2, max($a, $b), $lcm + $g], 2, $a * $b * 2, $choiceCount),
+            ['text' => 'הכפולה המשותפת הקטנה ביותר', 'big' => "{$a}, {$b}"], ['kind' => 'text', 'text' => 'המספר הקטן ביותר שמתחלק בשני המספרים']);
+    }
+
+    private function average(int $choiceCount): array
+    {
+        $n = $this->int(3, 4);
+        $avg = $this->int(5, 30);
+        $values = [];
+        for ($i = 0; $i < $n - 1; $i++) {
+            $values[] = $avg + $this->int(-5, 5);
+        }
+        $values[] = $avg * $n - array_sum($values);
+        $list = implode(', ', $values);
+
+        return $this->prompt('average', "ממוצע: {$list}", "מה הממוצע של המספרים {$list}?", $avg,
+            $this->numberChoices($avg, [array_sum($values), $avg + 1, $avg - 1, $avg + 2], 1, array_sum($values) + 5, $choiceCount),
+            ['text' => 'מה הממוצע?', 'big' => $list], ['kind' => 'text', 'text' => "מחברים את כל המספרים ומחלקים ב-{$n}"]);
+    }
+
+    private function ratio(int $choiceCount): array
+    {
+        do {
+            $x = $this->int(1, 5);
+            $y = $this->int(2, 7);
+        } while ($x === $y || $this->gcd($x, $y) !== 1);
+        $k = $this->int(2, 6);
+        $text = "בכיתה היחס בין בנים לבנות הוא {$x}:{$y}. יש ".($x * $k).' בנים. כמה בנות יש?';
+        $answer = $y * $k;
+
+        return $this->prompt('ratio', "{$x}:{$y}, ".($x * $k).' → ?', $text, $answer,
+            $this->numberChoices($answer, [$x * $k + $y - $x, $y + $k, $answer + $y, $answer - $y], 1, $answer * 2, $choiceCount),
+            ['text' => $text, 'long' => true], ['kind' => 'text', 'text' => "כל {$x} בנים מתאימים ל-{$y} בנות"]);
+    }
+
+    private function power(int $choiceCount): array
+    {
+        $base = $this->int(2, 12);
+        $exp = $base <= 5 ? $this->int(2, 3) : 2;
+        $answer = $base ** $exp;
+        $words = $exp === 2 ? 'בריבוע' : 'בחזקת 3';
+
+        return $this->prompt('power', "{$base}^{$exp}", "כמה זה {$base} {$words}?", $answer,
+            $this->numberChoices($answer, [$base * $exp, $answer + $base, $answer - $base, $base * 10], 1, $answer * 2, $choiceCount),
+            ['big' => "{$base}".($exp === 2 ? '²' : '³').' = ?'], ['kind' => 'text', 'text' => "{$base} כפול עצמו {$exp} פעמים"]);
+    }
+
+    private function gcd(int $a, int $b): int
+    {
+        return $b === 0 ? $a : $this->gcd($b, $a % $b);
+    }
+
+    /**
+     * A question whose answers are text (decimals): choices are indexes into labels.
+     *
+     * @param  list<string>  $others
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $hint
+     */
+    private function labeled(string $skill, string $label, string $speech, string $answer, array $others, array $data, array $hint): array
+    {
+        $others = array_values(array_unique(array_filter($others, fn ($o) => $o !== $answer && ! str_starts_with($o, '-'))));
+        $labels = $this->random->shuffleArray([$answer, ...array_slice($this->random->shuffleArray($others), 0, 3)]);
+
+        return [
+            'type' => 'prompt',
+            'skill' => $skill,
+            'label' => $label,
+            'speech' => $speech,
+            'answer' => array_search($answer, $labels, true),
+            'choices' => array_keys($labels),
+            'labels' => $labels,
+            'data' => $data,
+            'hint' => $hint,
+        ];
     }
 
     // -------------------------------------------------------------- helpers

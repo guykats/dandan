@@ -284,6 +284,10 @@ class EnglishQuestionFactory
             'see' => ['I see a %s.', 'אני רואה %s.'],
             'like' => ['I like the %s.', 'אני אוהב את ה%s.'],
             'where' => ['Where is the %s?', 'איפה ה%s?'],
+            'past' => ['Yesterday I saw a %s.', 'אתמול ראיתי %s.'],
+            'future' => ['Tomorrow I will buy a %s.', 'מחר אקנה %s.'],
+            'want' => ['I want a %s.', 'אני רוצה %s.'],
+            'there' => ['There is a %s in the garden.', 'יש %s בגינה.'],
         ];
         $keys = $spec['templates'] ?? array_keys($templates);
         [$en, $he] = $templates[$this->pick($keys)];
@@ -325,6 +329,15 @@ class EnglishQuestionFactory
             'pronoun' => $this->grammarPronoun(),
             'present_s' => $this->grammarPresent(),
             'there' => $this->grammarThere(),
+            'past_be' => $this->grammarPastBe(),
+            'past_regular' => $this->grammarPastRegular(),
+            'past_irregular' => $this->grammarPastIrregular(),
+            'comparative' => $this->grammarCompare(false),
+            'superlative' => $this->grammarCompare(true),
+            'progressive' => $this->grammarProgressive(),
+            'questions' => $this->grammarQuestionWords(),
+            'future' => $this->grammarFuture(),
+            'do_does' => $this->grammarDoDoes(),
             default => throw new InvalidArgumentException("Unknown grammar topic: {$topic}"),
         };
 
@@ -419,6 +432,114 @@ class EnglishQuestionFactory
         $sentence = $many ? "There ___ {$number} {$plural} in the room." : "There ___ {$single} in the room.";
 
         return [$sentence, $many ? 'are' : 'is', ['is', 'are'], 'אחד → there is · הרבה → there are'];
+    }
+
+    private function grammarPastBe(): array
+    {
+        [$subject, $verb] = $this->pick([['I', 'was'], ['He', 'was'], ['She', 'was'], ['It', 'was'], ['We', 'were'], ['You', 'were'], ['They', 'were'], ['My friends', 'were'], ['The dog', 'was']]);
+        $ending = $this->pick(['at home yesterday.', 'at school yesterday.', 'happy last week.', 'tired last night.', 'in the park on Monday.']);
+
+        return ["{$subject} ___ {$ending}", $verb, ['was', 'were', 'is', 'are'], 'עבר: I / he / she / it → was · we / you / they → were'];
+    }
+
+    private function grammarPastRegular(): array
+    {
+        [$base, $past, $rest] = $this->pick([
+            ['play', 'played', 'football'], ['watch', 'watched', 'TV'], ['clean', 'cleaned', 'my room'], ['cook', 'cooked', 'dinner'],
+            ['visit', 'visited', 'grandma'], ['help', 'helped', 'my dad'], ['open', 'opened', 'the door'], ['walk', 'walked', 'to school'],
+        ]);
+        $subject = $this->pick(['I', 'She', 'We', 'They', 'My brother']);
+        $s = in_array($subject, ['She', 'My brother'], true) ? $base.($base === 'watch' ? 'es' : 's') : $base;
+
+        return ['Yesterday '.$this->mid($subject)." ___ {$rest}.", $past, array_values(array_unique([$past, $base, $s, $base.'ing'])), 'בעבר מוסיפים ed לפועל: play → played'];
+    }
+
+    private function grammarPastIrregular(): array
+    {
+        [$base, $past, $rest] = $this->pick([
+            ['go', 'went', 'to the park'], ['eat', 'ate', 'pizza'], ['see', 'saw', 'a movie'], ['have', 'had', 'a party'],
+            ['write', 'wrote', 'a letter'], ['drink', 'drank', 'juice'], ['swim', 'swam', 'in the sea'], ['buy', 'bought', 'a new bag'],
+            ['take', 'took', 'the bus'], ['make', 'made', 'a cake'], ['sing', 'sang', 'a song'], ['run', 'ran', 'fast'],
+        ]);
+        $subject = $this->pick(['I', 'She', 'We', 'They', 'Tom']);
+
+        return ['Last week '.$this->mid($subject)." ___ {$rest}.", $past, [$past, $base.'ed', $base, $base.'s'], 'יש פעלים שבעבר משתנים לגמרי: go → went, eat → ate'];
+    }
+
+    private function grammarCompare(bool $most): array
+    {
+        // [adjective, comparative, superlative, wrong comparative]
+        $adjectives = [
+            ['big', 'bigger', 'biggest', 'more big'], ['fast', 'faster', 'fastest', 'more fast'], ['tall', 'taller', 'tallest', 'more tall'],
+            ['small', 'smaller', 'smallest', 'more small'], ['heavy', 'heavier', 'heaviest', 'heavyer'], ['good', 'better', 'best', 'gooder'],
+            ['beautiful', 'more beautiful', 'most beautiful', 'beautifuller'], ['hot', 'hotter', 'hottest', 'hoter'],
+        ];
+        [$adj, $er, $est, $wrong] = $this->pick($adjectives);
+        $pairs = [
+            'big' => ['An elephant', 'a cat'], 'fast' => ['A car', 'a bike'], 'tall' => ['A giraffe', 'a dog'], 'small' => ['A mouse', 'a horse'],
+            'heavy' => ['A truck', 'a car'], 'good' => ['Pizza', 'soup'], 'beautiful' => ['A rainbow', 'a cloud'], 'hot' => ['The sun', 'the moon'],
+        ];
+        [$a, $b] = $pairs[$adj];
+
+        if ($most) {
+            $sentence = match ($adj) {
+                'good' => 'This is the ___ day of my life!',
+                'hot' => 'August is the ___ month of the year.',
+                'beautiful' => 'She is the ___ girl in the story.',
+                'big', 'heavy' => 'The blue whale is the ___ animal in the world.',
+                'fast' => 'The cheetah is the ___ animal in the world.',
+                'tall' => 'The giraffe is the ___ animal in the zoo.',
+                'small' => 'The mouse is the ___ animal in the house.',
+            };
+
+            return [$sentence, $est, [$est, $er, $adj, ($adj === 'good' ? 'goodest' : 'most '.$adj)], 'הכי: the + est (biggest), או the most + מילה ארוכה'];
+        }
+
+        return ["{$a} is ___ than {$b}.", $er, [$er, $adj, $est, $wrong], 'השוואה: than + er (bigger), או more + מילה ארוכה'];
+    }
+
+    private function grammarProgressive(): array
+    {
+        [$base, $ing, $rest] = $this->pick([
+            ['play', 'playing', 'football'], ['read', 'reading', 'a book'], ['eat', 'eating', 'an apple'], ['swim', 'swimming', 'in the pool'],
+            ['run', 'running', 'in the park'], ['write', 'writing', 'a letter'], ['sleep', 'sleeping', 'in bed'], ['cook', 'cooking', 'dinner'],
+        ]);
+        [$subject, $be] = $this->pick([['I', 'am'], ['She', 'is'], ['He', 'is'], ['We', 'are'], ['They', 'are']]);
+
+        return ["Look! {$subject} {$be} ___ {$rest}.", $ing, [$ing, $base, $base.'s', $base.'ed'], 'עכשיו: am / is / are + ing'];
+    }
+
+    private function grammarQuestionWords(): array
+    {
+        [$sentence, $answer] = $this->pick([
+            ['___ is your name?', 'What'], ['___ do you live?', 'Where'], ['___ is your teacher?', 'Who'], ['___ old are you?', 'How'],
+            ['___ is your birthday?', 'When'], ['___ are you sad?', 'Why'], ['___ color is your bag?', 'What'], ['___ is the cat? Under the bed.', 'Where'],
+        ]);
+        $others = $this->sample(array_diff(['What', 'Where', 'Who', 'When', 'How', 'Why'], [$answer]), 3);
+
+        return [$sentence, $answer, [$answer, ...$others], 'what = מה · where = איפה · who = מי · when = מתי · how = איך · why = למה'];
+    }
+
+    private function grammarFuture(): array
+    {
+        $rest = $this->pick(['go to the beach.', 'visit my grandma.', 'play football.', 'buy a new bike.', 'see a movie.']);
+        $subject = $this->pick(['I', 'We', 'She', 'They', 'My dad']);
+
+        return ['Tomorrow '.$this->mid($subject)." ___ {$rest}", 'will', ['will', 'was', 'did', 'is'], 'עתיד: will + פועל'];
+    }
+
+    private function grammarDoDoes(): array
+    {
+        [$subject, $aux] = $this->pick([['you', 'Do'], ['they', 'Do'], ['we', 'Do'], ['she', 'Does'], ['he', 'Does'], ['your dog', 'Does']]);
+        $verb = $this->pick(['like apples', 'play tennis', 'live in Tel Aviv', 'have a bike', 'speak English']);
+
+        return ["___ {$subject} {$verb}?", $aux, ['Do', 'Does'], 'שאלה: he / she / it → Does · I / you / we / they → Do'];
+    }
+
+    /** A subject in the middle of a sentence: "My dad" → "my dad", but "I" and names stay. */
+    private function mid(string $subject): string
+    {
+        return in_array($subject, ['I', 'Tom', 'Noa'], true) ? $subject : lcfirst($subject);
     }
 
     // -------------------------------------------------------------- helpers

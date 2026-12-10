@@ -18,6 +18,7 @@ Route::post('/kids/{kid}/select', [KidController::class, 'select'])->name('kids.
 Route::middleware('kid')->group(function () {
     Route::get('/', [HomeController::class, 'index'])->name('home');
     Route::get('/stickers', [HomeController::class, 'stickers'])->name('stickers');
+    Route::post('/grade', [HomeController::class, 'grade'])->name('grade');
 
     Route::get('/journey', [HomeController::class, 'legacyJourney']);
     Route::get('/journey/{subject}', [HomeController::class, 'journey'])->whereIn('subject', ['math', 'english'])->name('journey');
