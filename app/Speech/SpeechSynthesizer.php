@@ -13,6 +13,9 @@ interface SpeechSynthesizer
      */
     public function synthesize(string $text, ?string $voice = null, float $rate = 1.0): string;
 
+    /** Voice used for English words in English lessons. */
+    public function englishVoice(): string;
+
     /** @return list<string> voices that may be requested (the voice lab in the parent area) */
     public function availableVoices(): array;
 }

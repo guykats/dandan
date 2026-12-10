@@ -27,6 +27,7 @@ return [
         'google' => [
             'key' => env('GOOGLE_TTS_KEY'),
             'voice' => env('GOOGLE_TTS_VOICE', 'he-IL-Chirp3-HD-Aoede'),
+            'voice_en' => env('GOOGLE_TTS_VOICE_EN', 'en-US-Chirp3-HD-Aoede'),
         ],
 
         'azure' => [
@@ -34,10 +35,14 @@ return [
             'region' => env('AZURE_SPEECH_REGION'),
             'voice' => env('AZURE_SPEECH_VOICE', 'he-IL-HilaNeural'),
             'pitch' => env('AZURE_SPEECH_PITCH', '+0%'),
+            'voice_en' => env('AZURE_SPEECH_VOICE_EN', 'en-US-AvaNeural'),
         ],
 
         // Speaking speed for both providers: 1.0 is normal (slower settings can sound robotic).
         'rate' => (float) env('TTS_RATE', 1.0),
+
+        // English words are read a little slower so kids can catch every sound.
+        'rate_en' => (float) env('TTS_RATE_EN', 0.9),
 
         // Speeds offered in the parent voice lab.
         'rates' => [1.0, 0.9, 0.8, 0.7, 0.6],

@@ -6,9 +6,10 @@ import TopBar from '../Components/TopBar';
 import WorldScene from '../Components/WorldScene';
 import { speak } from '../lib/speech';
 import { useMedia } from '../lib/useMedia';
-import type { JourneyStation, World } from '../types';
+import type { JourneyStation, Subject, World } from '../types';
 
 interface Props {
+    subject: Subject;
     stations: JourneyStation[];
     current: number;
     worlds: World[];
@@ -103,7 +104,7 @@ function StationNode({ station, isCurrent, compact, onPlay }: { station: Journey
     );
 }
 
-export default function Journey({ stations, current, worlds, perWorld }: Props) {
+export default function Journey({ subject, stations, current, worlds, perWorld }: Props) {
     const currentWorld = stations[current - 1].world;
     const [worldIndex, setWorldIndex] = useState(currentWorld);
     const tall = useMedia('(max-width: 1024px) and (orientation: portrait)');
@@ -118,14 +119,16 @@ export default function Journey({ stations, current, worlds, perWorld }: Props) 
 
     const play = (station: JourneyStation) => {
         speak(station.title);
-        router.visit(`/play/${station.id}`);
+        router.visit(`/play/${subject.id}/${station.id}`);
     };
 
     return (
         <div className="flex min-h-dvh flex-col">
-            <Head title="המסע של דנדן" />
+            <Head title={`המסע ב${subject.name}`} />
             <TopBar back>
-                <h1 className="hidden text-2xl font-extrabold sm:block sm:text-4xl">המסע של דנדן</h1>
+                <h1 className="hidden text-2xl font-extrabold sm:block sm:text-4xl">
+                    {subject.id === 'math' ? '🔢' : '🔤'} המסע ב{subject.name}
+                </h1>
             </TopBar>
 
             <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-6 sm:py-5">

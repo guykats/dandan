@@ -13,6 +13,7 @@ class AzureSpeech implements SpeechSynthesizer
         private string $region,
         private string $voice,
         private string $pitch,
+        private string $englishVoice = 'en-US-AvaNeural',
     ) {}
 
     public static function fromConfig(): ?self
@@ -23,12 +24,17 @@ class AzureSpeech implements SpeechSynthesizer
             return null;
         }
 
-        return new self($config['key'], $config['region'], $config['voice'], $config['pitch']);
+        return new self($config['key'], $config['region'], $config['voice'], $config['pitch'], $config['voice_en'] ?? 'en-US-AvaNeural');
     }
 
     public function voice(): string
     {
         return $this->voice;
+    }
+
+    public function englishVoice(): string
+    {
+        return $this->englishVoice;
     }
 
     public function availableVoices(): array
@@ -40,9 +46,12 @@ class AzureSpeech implements SpeechSynthesizer
     public function synthesize(string $text, ?string $voice = null, float $rate = 1.0): string
     {
         $voice ??= $this->voice;
+        // The language is the voice name's prefix, e.g. "he-IL" in "he-IL-HilaNeural".
+        $lang = implode('-', array_slice(explode('-', $voice), 0, 2));
         $ssml = sprintf(
-            '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="he-IL">'
+            '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="%s">'
             .'<voice name="%s"><prosody rate="%s" pitch="%s">%s</prosody></voice></speak>',
+            htmlspecialchars($lang, ENT_XML1 | ENT_QUOTES),
             htmlspecialchars($voice, ENT_XML1 | ENT_QUOTES),
             // Azure takes the rate as a relative percentage, e.g. 0.8 -> "-20%".
             sprintf('%+d%%', (int) round(($rate - 1) * 100)),

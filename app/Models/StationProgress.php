@@ -5,14 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['station', 'best_stars', 'plays', 'completed_at'])]
+/** Best result of one kid at one station of one track. */
+#[Fillable(['kid_profile_id', 'track', 'station', 'best_stars', 'plays', 'completed_at'])]
 class StationProgress extends Model
 {
-    protected $table = 'station_progress';
-
-    protected $primaryKey = 'station';
-
-    public $incrementing = false;
+    protected $table = 'kid_station_progress';
 
     protected $attributes = [
         'best_stars' => 0,

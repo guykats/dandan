@@ -12,20 +12,30 @@ class GameService
 {
     public function __construct(private QuestionGenerator $generator) {}
 
-    /** @return Collection<int, StationProgress> keyed by station id */
-    private function progress(): Collection
+    /** The track a kid plays in a subject, according to the kid's grade. */
+    public function trackFor(KidProfile $kid, string $subject): Track
     {
-        return StationProgress::query()->get()->keyBy('station');
+        return Curriculum::track($subject, $kid->grade);
+    }
+
+    /** @return Collection<int, StationProgress> keyed by station id */
+    private function progress(KidProfile $kid, Track $track): Collection
+    {
+        return StationProgress::query()
+            ->where('kid_profile_id', $kid->id)
+            ->where('track', $track->key())
+            ->get()
+            ->keyBy('station');
     }
 
     /** A station is open when it is the first one or the previous one has at least one star. */
-    public function isUnlocked(int $stationId, ?Collection $progress = null): bool
+    public function isUnlocked(KidProfile $kid, Track $track, int $stationId, ?Collection $progress = null): bool
     {
         if ($stationId === 1) {
             return true;
         }
 
-        $progress ??= $this->progress();
+        $progress ??= $this->progress($kid, $track);
 
         return ($progress->get($stationId - 1)?->best_stars ?? 0) >= 1;
     }
@@ -35,15 +45,15 @@ class GameService
      *
      * @return array{stations: list<array<string, mixed>>, current: int}
      */
-    public function journey(): array
+    public function journey(KidProfile $kid, Track $track): array
     {
-        $progress = $this->progress();
+        $progress = $this->progress($kid, $track);
         $stations = [];
         $current = null;
 
-        foreach (Curriculum::stations() as $station) {
+        foreach ($track->stations() as $station) {
             $best = $progress->get($station['id'])?->best_stars ?? 0;
-            $unlocked = $this->isUnlocked($station['id'], $progress);
+            $unlocked = $this->isUnlocked($kid, $track, $station['id'], $progress);
 
             if ($current === null && $unlocked && $best === 0) {
                 $current = $station['id'];
@@ -59,7 +69,7 @@ class GameService
             ];
         }
 
-        return ['stations' => $stations, 'current' => $current ?? Curriculum::count()];
+        return ['stations' => $stations, 'current' => $current ?? $track->count()];
     }
 
     /**
@@ -67,13 +77,18 @@ class GameService
      *
      * @return array{round: Round, questions: list<array<string, mixed>>}
      */
-    public function startRound(int $stationId): array
+    public function startRound(KidProfile $kid, Track $track, int $stationId): array
     {
         $size = (int) config('dandan.round_size');
-        $questions = $this->generator->forStation($stationId, $size, (int) config('dandan.choices'));
+        $questions = $this->generator->forStation($track, $stationId, $size, (int) config('dandan.choices'));
 
-        $round = DB::transaction(function () use ($stationId, $size, $questions) {
-            $round = Round::create(['station' => $stationId, 'size' => $size]);
+        $round = DB::transaction(function () use ($kid, $track, $stationId, $size, $questions) {
+            $round = Round::create([
+                'kid_profile_id' => $kid->id,
+                'track' => $track->key(),
+                'station' => $stationId,
+                'size' => $size,
+            ]);
 
             foreach ($questions as $i => $q) {
                 $equation = $q['type'] === 'equation' ? $q['data'] : null;
@@ -106,8 +121,9 @@ class GameService
     public function finishRound(Round $round, array $results): array
     {
         return DB::transaction(function () use ($round, $results) {
-            $profile = KidProfile::current();
-            $stickersBefore = $profile->stickersUnlocked();
+            $kid = $round->kid()->lockForUpdate()->firstOrFail();
+            $track = Curriculum::fromKey($round->track) ?? Curriculum::track('math', 1);
+            $stickersBefore = $kid->stickersUnlocked();
             $correct = 0;
 
             foreach ($round->attempts as $attempt) {
@@ -134,10 +150,14 @@ class GameService
                 'finished_at' => now(),
             ]);
 
-            $profile->stars += $correct;
-            $profile->save();
+            $kid->stars += $correct;
+            $kid->save();
 
-            $progress = StationProgress::query()->firstOrNew(['station' => $round->station]);
+            $progress = StationProgress::query()->firstOrNew([
+                'kid_profile_id' => $kid->id,
+                'track' => $track->key(),
+                'station' => $round->station,
+            ]);
             $firstPass = $rating >= 1 && $progress->completed_at === null;
             $progress->plays += 1;
             $progress->best_stars = max($progress->best_stars, $rating);
@@ -146,9 +166,9 @@ class GameService
             }
             $progress->save();
 
-            $station = Curriculum::find($round->station);
+            $station = $track->find($round->station);
             $nextId = $round->station + 1;
-            $hasNext = Curriculum::find($nextId) !== null;
+            $hasNext = $track->find($nextId) !== null;
 
             return [
                 'correct' => $correct,
@@ -161,19 +181,23 @@ class GameService
                 // Passing a world's challenge for the first time opens the next world.
                 'world_completed' => $firstPass && $station['boss'] ? $station['world'] : null,
                 'journey_completed' => $firstPass && ! $hasNext,
-                'total_stars' => $profile->stars,
+                'total_stars' => $kid->stars,
                 'stickers_before' => $stickersBefore,
-                'stickers_after' => $profile->stickersUnlocked(),
+                'stickers_after' => $kid->stickersUnlocked(),
             ];
         });
     }
 
     /** Parent override: mark every station before $stationId as passed so it becomes playable. */
-    public function unlockUpTo(int $stationId): void
+    public function unlockUpTo(KidProfile $kid, Track $track, int $stationId): void
     {
-        DB::transaction(function () use ($stationId) {
+        DB::transaction(function () use ($kid, $track, $stationId) {
             for ($id = 1; $id < $stationId; $id++) {
-                $progress = StationProgress::query()->firstOrNew(['station' => $id]);
+                $progress = StationProgress::query()->firstOrNew([
+                    'kid_profile_id' => $kid->id,
+                    'track' => $track->key(),
+                    'station' => $id,
+                ]);
                 if ($progress->best_stars < 1) {
                     $progress->best_stars = 1;
                     $progress->completed_at ??= now();

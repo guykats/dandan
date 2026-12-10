@@ -18,9 +18,15 @@ export default function TopBar({ back = false, children }: { back?: boolean; chi
                         </svg>
                     </Link>
                 )}
+                {kid && (
+                    <Link href="/kids" className="toy-btn flex h-11 items-center gap-1.5 bg-white px-3 text-lg font-bold text-sky-800 sm:h-14 sm:gap-2 sm:px-4 sm:text-xl" title="החלפת ילד">
+                        <span className="text-2xl sm:text-3xl">{kid.avatar}</span>
+                        <span className="max-w-24 truncate sm:max-w-40">{kid.name}</span>
+                    </Link>
+                )}
                 <div className="flex h-11 items-center gap-1.5 rounded-3xl bg-white/80 px-3 text-xl font-bold shadow sm:h-14 sm:gap-2 sm:px-4 sm:text-2xl">
                     <Star size={26} />
-                    <span>{kid.stars}</span>
+                    <span>{kid?.stars ?? 0}</span>
                 </div>
             </div>
             {children}

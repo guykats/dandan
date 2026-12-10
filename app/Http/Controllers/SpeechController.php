@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Speech\HebrewLexicon;
 use App\Speech\HebrewNumbers;
 use App\Speech\Speech;
+use App\Speech\SpeechSynthesizer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
@@ -21,6 +22,10 @@ class SpeechController extends Controller
 
         $text = trim((string) $request->query('t', ''));
         $max = (int) config('dandan.tts.max_length');
+
+        if ($request->query('l') === 'en') {
+            return $this->english($tts, $text, $max);
+        }
 
         // Only short Hebrew game sentences: Hebrew letters, digits, spaces, basic punctuation and math signs.
         abort_unless($text !== '' && mb_strlen($text) <= $max && preg_match('/^[\x{0590}-\x{05FF}\x{2014}0-9\s.,!?:\-+=׳״"\'()]+$/u', $text), 422);
@@ -39,6 +44,24 @@ class SpeechController extends Controller
         );
 
         $path = "tts/{$voice}/{$mode}".($vocalize ? '-w' : '').'/r'.number_format($rate, 2).'/'.sha1($text).'.mp3';
+
+        return $this->cached($path, $voice, fn () => $tts->synthesize($this->prepare($text, $mode, $vocalize), $voice, $rate));
+    }
+
+    /** English words and short sentences for the English lessons, in the English voice. */
+    private function english(SpeechSynthesizer $tts, string $text, int $max): Response
+    {
+        abort_unless($text !== '' && mb_strlen($text) <= $max && preg_match("/^[A-Za-z0-9\\s.,!?'\\-]+$/", $text), 422);
+
+        $voice = $tts->englishVoice();
+        $rate = (float) config('dandan.tts.rate_en');
+
+        return $this->cached("tts/{$voice}/r".number_format($rate, 2).'/'.sha1($text).'.mp3', $voice, fn () => $tts->synthesize($text, $voice, $rate));
+    }
+
+    /** Serve audio from the disk cache, synthesizing it on first use (with a daily cap). */
+    private function cached(string $path, string $voice, callable $synthesize): Response
+    {
         $disk = Storage::disk('local');
 
         if (! $disk->exists($path)) {
@@ -53,7 +76,7 @@ class SpeechController extends Controller
             }
 
             try {
-                $disk->put($path, $tts->synthesize($this->prepare($text, $mode, $vocalize), $voice, $rate));
+                $disk->put($path, $synthesize());
             } catch (Throwable $e) {
                 Log::warning('TTS synthesis failed', ['voice' => $voice, 'error' => $e->getMessage()]);
                 Cache::put($downKey, true, now()->addMinutes(5));

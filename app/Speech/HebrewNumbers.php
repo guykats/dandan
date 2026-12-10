@@ -51,7 +51,41 @@ class HebrewNumbers
             return $units === 0 ? $tens : $tens.' וְ'.self::WORDS[$units];
         }
 
+        if ($n >= 100 && $n <= 10000) {
+            return self::large($n);
+        }
+
         return null;
+    }
+
+    private const HUNDREDS = [1 => 'מֵאָה', 2 => 'מָאתַיִם', 3 => 'שְׁלוֹשׁ מֵאוֹת', 4 => 'אַרְבַּע מֵאוֹת', 5 => 'חֲמֵשׁ מֵאוֹת', 6 => 'שֵׁשׁ מֵאוֹת', 7 => 'שְׁבַע מֵאוֹת', 8 => 'שְׁמוֹנֶה מֵאוֹת', 9 => 'תְּשַׁע מֵאוֹת'];
+
+    private const THOUSANDS = [1 => 'אֶלֶף', 2 => 'אַלְפַּיִם', 3 => 'שְׁלוֹשֶׁת אֲלָפִים', 4 => 'אַרְבַּעַת אֲלָפִים', 5 => 'חֲמֵשֶׁת אֲלָפִים', 6 => 'שֵׁשֶׁת אֲלָפִים', 7 => 'שִׁבְעַת אֲלָפִים', 8 => 'שְׁמוֹנַת אֲלָפִים', 9 => 'תִּשְׁעַת אֲלָפִים', 10 => 'עֲשֶׂרֶת אֲלָפִים'];
+
+    /** 100-10,000: "שלוש מאות שבעים ושתיים", "אלף ומאה". */
+    private static function large(int $n): string
+    {
+        $parts = [];
+        if ($n >= 1000) {
+            $parts[] = self::THOUSANDS[intdiv($n, 1000)];
+        }
+        $hundreds = intdiv($n % 1000, 100);
+        if ($hundreds > 0) {
+            $parts[] = self::HUNDREDS[$hundreds];
+        }
+        $rest = $n % 100;
+        if ($rest > 0) {
+            $parts[] = self::word($rest);
+        }
+
+        // "And" goes before the last part unless it already has one inside (מאה ושבע, אלף ושלוש מאות,
+        // מאה ועשרים, תשע מאות ואחת עשרה, but מאה עשרים ושבע).
+        $last = count($parts) - 1;
+        if ($last > 0 && ($rest === 0 || $rest < 20 || $rest % 10 === 0)) {
+            $parts[$last] = 'וְ'.$parts[$last];
+        }
+
+        return implode(' ', $parts);
     }
 
     public const MODES = ['digits', 'words', 'nikud'];
@@ -77,7 +111,8 @@ class HebrewNumbers
                     return $m[0];
                 }
                 if ($mode !== 'nikud') {
-                    $word = self::stripNikud($word);
+                    // Plain spelling of 200 and 2000 needs the double yod, or it reads as "מאות" / "אלפים".
+                    $word = preg_replace(['/^אלפים/u', '/מאתים/u'], ['אלפיים', 'מאתיים'], self::stripNikud($word));
                 }
 
                 return ($m['prefix'] ?? '').$word;
